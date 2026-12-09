@@ -195,13 +195,13 @@ fn build(cfg: &AudioInputConfig) -> Result<Built, AudioError> {
             )));
         }
     }
-    .or_else(|e| {
+    .map_err(|e| {
         // Fixed buffer sizes are not supported by every driver: retry with default.
         if matches!(sc.buffer_size, cpal::BufferSize::Fixed(_)) {
             tracing::warn!("fixed buffer size rejected ({e}), retrying with driver default");
-            Err(e)
+            e
         } else {
-            Err(e)
+            e
         }
     })?;
     Ok((stream, (name, sc.sample_rate, channels, sc.buffer_size), rx))
@@ -221,7 +221,7 @@ where
     let counters = tx.counters.clone();
     device
         .build_input_stream::<T, _, _>(
-            sc.clone(),
+            *sc,
             move |data: &[T], info: &cpal::InputCallbackInfo| {
                 // Capture time of the first frame = now − (callback − capture).
                 let ts = info.timestamp();

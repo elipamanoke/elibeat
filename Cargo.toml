@@ -13,7 +13,7 @@ members = [
     "crates/sc-output",
     "crates/sc-events",
     "crates/sc-adapters",
-#    "crates/sc-engine",
+    "crates/sc-engine",
 #    "apps/sync-core-cli",
 ]
 # The Tauri desktop shell lives in apps/desktop/src-tauri and is its own
@@ -35,10 +35,10 @@ sc-testgen = { path = "crates/sc-testgen" }
 sc-dsp = { path = "crates/sc-dsp" }
 sc-clock = { path = "crates/sc-clock" }
 sc-sync = { path = "crates/sc-sync" }
-sc-audio-io = { path = "crates/sc-audio-io" }
+sc-audio-io = { path = "crates/sc-audio-io", default-features = false }
 sc-djlink = { path = "crates/sc-djlink" }
 sc-showkontrol = { path = "crates/sc-showkontrol" }
-sc-output = { path = "crates/sc-output" }
+sc-output = { path = "crates/sc-output", default-features = false }
 sc-events = { path = "crates/sc-events" }
 sc-adapters = { path = "crates/sc-adapters" }
 sc-engine = { path = "crates/sc-engine", default-features = false }

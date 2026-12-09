@@ -1,0 +1,36 @@
+[package]
+name = "sc-engine"
+description = "SYNC CORE runtime: threads, configuration, source wiring, watchdog, metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["device", "midi"]
+device = ["sc-audio-io/device"]
+asio = ["sc-audio-io/asio"]
+jack = ["sc-audio-io/jack"]
+midi = ["dep:midir", "sc-output/midi"]
+tcnet = ["sc-showkontrol/tcnet"]
+
+[dependencies]
+sc-types = { workspace = true }
+sc-time = { workspace = true }
+sc-testgen = { workspace = true }
+sc-dsp = { workspace = true }
+sc-clock = { workspace = true }
+sc-sync = { workspace = true }
+sc-audio-io = { workspace = true }
+sc-djlink = { workspace = true }
+sc-showkontrol = { workspace = true }
+sc-output = { workspace = true }
+sc-events = { workspace = true }
+sc-adapters = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+crossbeam-channel = { workspace = true }
+parking_lot = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+midir = { workspace = true, optional = true }

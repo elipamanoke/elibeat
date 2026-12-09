@@ -218,6 +218,18 @@ impl TriggerEngine {
         self.cooldown_until.clear();
     }
 
+    /// Fire the actions of rule `id` immediately (UI "test" button), ignoring
+    /// its condition. Returns false if the rule does not exist.
+    pub fn fire_now(&mut self, id: &str, s: &ClockSnapshot, now: MonoNs, out: &mut Vec<Scheduled>) -> bool {
+        let Some(r) = self.rules.iter().find(|r| r.id == id) else { return false };
+        let n0 = out.len();
+        for a in &r.actions {
+            expand(a, s, s.beat_number, now, &r.id, out);
+        }
+        self.log.push(Fired { rule_id: r.id.clone(), rule_name: r.name.clone(), due_ns: now, scheduled_at_ns: now, key: -1, cause: "manual test".into(), actions: out.len() - n0 });
+        true
+    }
+
     /// Map the clock's beat grid to absolute beat numbers aligned to bars:
     /// returns `beat` such that `beat mod bpb == 0` on downbeats.
     fn aligned(s: &ClockSnapshot, b: i64) -> i64 {

@@ -230,6 +230,7 @@ pub fn build_beat(device: u8, name: &str, bpm: f64, pitch: f64, beat_in_bar: u8)
 }
 
 /// Build a CDJ status packet (simulator / tests).
+#[allow(clippy::too_many_arguments)]
 pub fn build_status(
     device: u8,
     name: &str,
