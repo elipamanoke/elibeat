@@ -3,8 +3,8 @@
 #
 # * Push a tag "v0.1.0" (must match apps/desktop/src-tauri/tauri.conf.json
 #   "version") -> a draft GitHub release with all files attached.
-# * Run manually (Actions -> Release -> Run workflow) -> the same files as
-#   workflow artifacts, no release.
+# * Run manually (Actions -> Release -> Run workflow), or a pull request that
+#   changes packaging -> the same files as workflow artifacts, no release.
 #
 # Code signing is optional: without the secrets below the installers are
 # unsigned (Windows SmartScreen / macOS Gatekeeper warn, see docs/INSTALL.md).
@@ -15,6 +15,12 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Packaging changes are built (not released) in their pull request.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/icons/**
   workflow_dispatch:
     inputs:
       tcnet:
@@ -88,7 +94,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
-          args: ${{ matrix.args }} ${{ (github.event_name == 'push' || inputs.tcnet) && '--features tcnet' || '' }}
+          args: ${{ matrix.args }} ${{ inputs.tcnet != false && '--features tcnet' || '' }}
           tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
           releaseName: ${{ github.event_name == 'push' && format('SYNC CORE {0}', github.ref_name) || '' }}
           releaseBody: "Unsigned test build. Implementation status of every feature: docs/STATUS.md. Not yet verified on real DJ/lighting equipment."
