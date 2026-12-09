@@ -44,7 +44,13 @@ pub struct Preset {
     pub setup_notes: Vec<String>,
 }
 
-fn rule(id: &str, name: &str, enabled: bool, condition: Condition, actions: Vec<Action>) -> TriggerRule {
+fn rule(
+    id: &str,
+    name: &str,
+    enabled: bool,
+    condition: Condition,
+    actions: Vec<Action>,
+) -> TriggerRule {
     TriggerRule {
         id: id.into(),
         name: name.into(),
@@ -61,11 +67,25 @@ fn rule(id: &str, name: &str, enabled: bool, condition: Condition, actions: Vec<
 }
 
 fn osc(output: &str, address: &str, args: Vec<ArgValue>) -> Action {
-    Action::Osc { output: output.into(), address: address.into(), args }
+    Action::Osc {
+        output: output.into(),
+        address: address.into(),
+        args,
+    }
 }
 
 fn osc_out(id: &str, name: &str, host: &str, port: u16) -> OutputConfig {
-    OutputConfig { id: id.into(), name: name.into(), enabled: true, latency_ms: 0.0, zero_on_disarm: true, kind: OutputKind::Osc { host: host.into(), port } }
+    OutputConfig {
+        id: id.into(),
+        name: name.into(),
+        enabled: true,
+        latency_ms: 0.0,
+        zero_on_disarm: true,
+        kind: OutputKind::Osc {
+            host: host.into(),
+            port,
+        },
+    }
 }
 
 const RESOLUME_SRC: &str = "Resolume Arena manual, 'OSC' chapter (resolume.com/support/en/osc); addresses visible in Arena via Shortcuts → Edit OSC";
@@ -178,16 +198,42 @@ pub fn madmapper(host: &str, port: u16) -> Preset {
         target: "MadMapper 5".into(),
         outputs: vec![osc_out(o, "MadMapper", host, port)],
         rules: vec![
-            rule("mm_beat", "Beat pulse", true, Condition::EveryNBeats { n: 1, offset: 0 }, vec![osc(o, &format!("{p}/beat"), vec![ArgValue::Float(1.0)])]),
-            rule("mm_bar", "Bar pulse", true, Condition::Downbeat, vec![osc(o, &format!("{p}/bar"), vec![ArgValue::Float(1.0)])]),
-            rule("mm_bpm", "BPM", true, Condition::Downbeat, vec![osc(o, &format!("{p}/bpm"), vec![ArgValue::Bpm])]),
-            rule("mm_drop", "Drop", false, Condition::Drop, vec![osc(o, &format!("{p}/drop"), vec![ArgValue::Float(1.0)])]),
+            rule(
+                "mm_beat",
+                "Beat pulse",
+                true,
+                Condition::EveryNBeats { n: 1, offset: 0 },
+                vec![osc(o, &format!("{p}/beat"), vec![ArgValue::Float(1.0)])],
+            ),
+            rule(
+                "mm_bar",
+                "Bar pulse",
+                true,
+                Condition::Downbeat,
+                vec![osc(o, &format!("{p}/bar"), vec![ArgValue::Float(1.0)])],
+            ),
+            rule(
+                "mm_bpm",
+                "BPM",
+                true,
+                Condition::Downbeat,
+                vec![osc(o, &format!("{p}/bpm"), vec![ArgValue::Bpm])],
+            ),
+            rule(
+                "mm_drop",
+                "Drop",
+                false,
+                Condition::Drop,
+                vec![osc(o, &format!("{p}/drop"), vec![ArgValue::Float(1.0)])],
+            ),
         ],
         addresses: vec![AddressDoc {
             address: format!("{p}/beat, {p}/bar, {p}/bpm, {p}/drop"),
             meaning: "Generic SYNC CORE signals; assign them in MadMapper with OSC learn.".into(),
             verification: Verification::UserMapped,
-            source: "MadMapper documentation, 'OSC' (docs.madmapper.com); default OSC input port 8000".into(),
+            source:
+                "MadMapper documentation, 'OSC' (docs.madmapper.com); default OSC input port 8000"
+                    .into(),
         }],
         setup_notes: vec![
             "MadMapper → Preferences → OSC: enable OSC input, port 8000 by default.".into(),
@@ -197,7 +243,12 @@ pub fn madmapper(host: &str, port: u16) -> Preset {
 }
 
 pub fn all_defaults() -> Vec<Preset> {
-    vec![resolume("127.0.0.1", 7000), madmapper("127.0.0.1", 8000), magicq("127.0.0.1", 8000), onyx("loopMIDI")]
+    vec![
+        resolume("127.0.0.1", 7000),
+        madmapper("127.0.0.1", 8000),
+        magicq("127.0.0.1", 8000),
+        onyx("loopMIDI"),
+    ]
 }
 
 #[cfg(test)]
@@ -209,10 +260,16 @@ mod tests {
             let ids: Vec<_> = p.outputs.iter().map(|o| o.id.clone()).collect();
             for r in &p.rules {
                 for a in &r.actions {
-                    assert!(ids.iter().any(|i| i == a.output()), "{}: rule {} targets unknown output", p.id, r.id);
+                    assert!(
+                        ids.iter().any(|i| i == a.output()),
+                        "{}: rule {} targets unknown output",
+                        p.id,
+                        r.id
+                    );
                 }
                 // Show-changing actions ship disabled.
-                if matches!(r.condition, Condition::Drop | Condition::Break) || r.id.contains("go") {
+                if matches!(r.condition, Condition::Drop | Condition::Break) || r.id.contains("go")
+                {
                     assert!(!r.enabled, "{}: {} must ship disabled", p.id, r.id);
                 }
             }

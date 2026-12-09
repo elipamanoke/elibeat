@@ -13,7 +13,15 @@ fn flags_len(len: usize) -> [u8; 2] {
 }
 
 /// Encode an E1.31 data packet with 512 slots (start code 0).
-pub fn encode(out: &mut Vec<u8>, cid: &[u8; 16], source_name: &str, priority: u8, universe: u16, sequence: u8, data: &[u8]) {
+pub fn encode(
+    out: &mut Vec<u8>,
+    cid: &[u8; 16],
+    source_name: &str,
+    priority: u8,
+    universe: u16,
+    sequence: u8,
+    data: &[u8],
+) {
     let slots = 512usize;
     let total = 126 + slots;
     out.clear();

@@ -60,7 +60,9 @@ impl LayerTracker {
             self.seen.clear();
             return None;
         }
-        let new_beat = prev.as_ref().is_none_or(|p| p.beat_number != l.beat_number || !p.playing);
+        let new_beat = prev
+            .as_ref()
+            .is_none_or(|p| p.beat_number != l.beat_number || !p.playing);
         if !new_beat {
             return None;
         }
@@ -77,7 +79,11 @@ impl LayerTracker {
         let period = 60e9 / l.bpm;
         // Lower envelope: anchor = min over k of (t_k − (b_k − b_now)·P).
         let b_now = l.beat_number as f64;
-        let est = self.seen.iter().map(|&(b, t)| t as f64 - (b as f64 - b_now) * period).fold(f64::INFINITY, f64::min);
+        let est = self
+            .seen
+            .iter()
+            .map(|&(b, t)| t as f64 - (b as f64 - b_now) * period)
+            .fold(f64::INFINITY, f64::min);
         Some(est as MonoNs)
     }
 
@@ -98,7 +104,11 @@ pub struct ShowKontrolConfig {
 
 impl Default for ShowKontrolConfig {
     fn default() -> Self {
-        Self { latency_ms: 2.0, prefer_master_layer: false, fixed_layer: None }
+        Self {
+            latency_ms: 2.0,
+            prefer_master_layer: false,
+            fixed_layer: None,
+        }
     }
 }
 
@@ -113,7 +123,12 @@ pub struct TcnetMapper {
 
 impl TcnetMapper {
     pub fn new(cfg: ShowKontrolConfig) -> Self {
-        Self { cfg, trackers: Default::default(), prev: Default::default(), master: None }
+        Self {
+            cfg,
+            trackers: Default::default(),
+            prev: Default::default(),
+            master: None,
+        }
     }
 
     pub fn master_layer(&self) -> Option<u8> {
@@ -122,19 +137,34 @@ impl TcnetMapper {
 
     fn select_master(&self, layers: &[LayerInput]) -> Option<u8> {
         if let Some(f) = self.cfg.fixed_layer {
-            return layers.iter().find(|l| l.layer == f && l.playing).map(|l| l.layer);
+            return layers
+                .iter()
+                .find(|l| l.layer == f && l.playing)
+                .map(|l| l.layer);
         }
         let lm = layers.iter().find(|l| l.layer == LAYER_MASTER && l.playing);
-        let flagged = layers.iter().find(|l| l.sync_master && l.playing && l.layer < 6);
+        let flagged = layers
+            .iter()
+            .find(|l| l.sync_master && l.playing && l.layer < 6);
         let on_air = layers.iter().find(|l| l.playing && l.on_air && l.layer < 6);
         let any = layers.iter().find(|l| l.playing && l.layer < 6);
-        let order = if self.cfg.prefer_master_layer { [lm, flagged, on_air, any] } else { [flagged, lm, on_air, any] };
+        let order = if self.cfg.prefer_master_layer {
+            [lm, flagged, on_air, any]
+        } else {
+            [flagged, lm, on_air, any]
+        };
         order.into_iter().flatten().next().map(|l| l.layer)
     }
 
     /// Process one poll of all layers. Appends observations for the master
     /// layer (one per new beat) and musical events.
-    pub fn update(&mut self, layers: &[LayerInput], now: MonoNs, obs: &mut Vec<SourceObservation>, events: &mut Vec<MusicalEvent>) {
+    pub fn update(
+        &mut self,
+        layers: &[LayerInput],
+        now: MonoNs,
+        obs: &mut Vec<SourceObservation>,
+        events: &mut Vec<MusicalEvent>,
+    ) {
         let latency = (self.cfg.latency_ms * 1e6) as MonoNs;
         let master = self.select_master(layers);
         if master != self.master {
@@ -148,12 +178,19 @@ impl TcnetMapper {
             let beat_t = self.trackers[i].update(l, now);
             if let Some(p) = &self.prev[i] {
                 if l.playing && !p.playing {
-                    events.push(MusicalEvent::PlayerStarted { player: l.layer + 1 });
+                    events.push(MusicalEvent::PlayerStarted {
+                        player: l.layer + 1,
+                    });
                 } else if !l.playing && p.playing {
-                    events.push(MusicalEvent::PlayerStopped { player: l.layer + 1 });
+                    events.push(MusicalEvent::PlayerStopped {
+                        player: l.layer + 1,
+                    });
                 }
                 if l.track_id != p.track_id && l.track_id != 0 {
-                    events.push(MusicalEvent::TrackChanged { player: l.layer + 1, track_id: l.track_id });
+                    events.push(MusicalEvent::TrackChanged {
+                        player: l.layer + 1,
+                        track_id: l.track_id,
+                    });
                 }
             }
             if Some(l.layer) == master
@@ -188,7 +225,10 @@ mod tests {
     /// Simulated ShowKontrol: beat counter sampled at a 50 ms packet cadence with jitter.
     #[test]
     fn envelope_fit_recovers_beat_phase() {
-        let mut m = TcnetMapper::new(ShowKontrolConfig { latency_ms: 0.0, ..Default::default() });
+        let mut m = TcnetMapper::new(ShowKontrolConfig {
+            latency_ms: 0.0,
+            ..Default::default()
+        });
         let bpm = 126.0;
         let period = 60e9 / bpm;
         let t0: MonoNs = 10_000_000_000;
@@ -203,7 +243,16 @@ mod tests {
             let jitter = (rng % 8_000_000) as MonoNs;
             let pos = (t - t0) as f64 / period;
             let beat = pos.floor() as u32;
-            let l = LayerInput { layer: 0, playing: true, bpm, beat_number: beat, beat_marker: (beat % 4 + 1) as u8, sync_master: true, on_air: true, track_id: 7 };
+            let l = LayerInput {
+                layer: 0,
+                playing: true,
+                bpm,
+                beat_number: beat,
+                beat_marker: (beat % 4 + 1) as u8,
+                sync_master: true,
+                on_air: true,
+                track_id: 7,
+            };
             obs.clear();
             m.update(&[l], t + jitter, &mut obs, &mut ev);
             for o in &obs {
@@ -217,27 +266,66 @@ mod tests {
         }
         let max = errs.iter().fold(0.0f64, |a, &e| a.max(e.abs()));
         let mean = errs.iter().sum::<f64>() / errs.len() as f64;
-        println!("TCNet envelope fit: mean {mean:.2} ms, max |err| {max:.2} ms over {} beats", errs.len());
+        println!(
+            "TCNet envelope fit: mean {mean:.2} ms, max |err| {max:.2} ms over {} beats",
+            errs.len()
+        );
         // Raw first-seen error is up to 50 ms; the envelope converges to a few ms.
         assert!(max < 12.0, "max {max}");
-        assert!(ev.iter().any(|e| matches!(e, MusicalEvent::MasterPlayerChanged { player: 1 })));
+        assert!(
+            ev.iter()
+                .any(|e| matches!(e, MusicalEvent::MasterPlayerChanged { player: 1 }))
+        );
     }
 
     #[test]
     fn master_selection_and_events() {
         let mut m = TcnetMapper::new(ShowKontrolConfig::default());
         let (mut obs, mut ev) = (Vec::new(), Vec::new());
-        let a = LayerInput { layer: 0, playing: true, bpm: 128.0, beat_number: 1, beat_marker: 1, sync_master: false, on_air: true, track_id: 1 };
-        let b = LayerInput { layer: 1, playing: false, bpm: 128.0, beat_number: 1, beat_marker: 1, sync_master: true, on_air: false, track_id: 2 };
+        let a = LayerInput {
+            layer: 0,
+            playing: true,
+            bpm: 128.0,
+            beat_number: 1,
+            beat_marker: 1,
+            sync_master: false,
+            on_air: true,
+            track_id: 1,
+        };
+        let b = LayerInput {
+            layer: 1,
+            playing: false,
+            bpm: 128.0,
+            beat_number: 1,
+            beat_marker: 1,
+            sync_master: true,
+            on_air: false,
+            track_id: 2,
+        };
         m.update(&[a.clone(), b.clone()], 0, &mut obs, &mut ev);
         assert_eq!(m.master_layer(), Some(0));
-        let b2 = LayerInput { playing: true, beat_number: 2, ..b.clone() };
+        let b2 = LayerInput {
+            playing: true,
+            beat_number: 2,
+            ..b.clone()
+        };
         m.update(&[a.clone(), b2.clone()], 10, &mut obs, &mut ev);
-        assert_eq!(m.master_layer(), Some(1), "sync-master flag wins once playing");
+        assert_eq!(
+            m.master_layer(),
+            Some(1),
+            "sync-master flag wins once playing"
+        );
         assert!(ev.contains(&MusicalEvent::PlayerStarted { player: 2 }));
-        let a2 = LayerInput { track_id: 9, playing: false, ..a };
+        let a2 = LayerInput {
+            track_id: 9,
+            playing: false,
+            ..a
+        };
         m.update(&[a2, b2], 20, &mut obs, &mut ev);
         assert!(ev.contains(&MusicalEvent::PlayerStopped { player: 1 }));
-        assert!(ev.contains(&MusicalEvent::TrackChanged { player: 1, track_id: 9 }));
+        assert!(ev.contains(&MusicalEvent::TrackChanged {
+            player: 1,
+            track_id: 9
+        }));
     }
 }

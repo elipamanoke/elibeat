@@ -6,27 +6,62 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Condition {
     // ---- grid (predicted, sample-accurate on the clock) ----
-    EveryNBeats { n: u32, #[serde(default)] offset: u32 },
-    EveryNBars { n: u32, #[serde(default)] offset: u32 },
+    EveryNBeats {
+        n: u32,
+        #[serde(default)]
+        offset: u32,
+    },
+    EveryNBars {
+        n: u32,
+        #[serde(default)]
+        offset: u32,
+    },
     Downbeat,
     /// 1-based beat inside the bar.
-    BeatInBar { beat: u8 },
+    BeatInBar {
+        beat: u8,
+    },
     /// Every 1/`per_beat` beat (2 = eighths, 4 = sixteenths, 3 = triplets).
-    Subdivision { per_beat: u8 },
+    Subdivision {
+        per_beat: u8,
+    },
     // ---- events ----
     Drop,
     Break,
     SilenceStart,
     SilenceEnd,
-    TempoChange { min_delta_bpm: f64 },
-    BpmAbove { bpm: f64, #[serde(default = "hyst")] hysteresis: f64 },
-    BpmBelow { bpm: f64, #[serde(default = "hyst")] hysteresis: f64 },
+    TempoChange {
+        min_delta_bpm: f64,
+    },
+    BpmAbove {
+        bpm: f64,
+        #[serde(default = "hyst")]
+        hysteresis: f64,
+    },
+    BpmBelow {
+        bpm: f64,
+        #[serde(default = "hyst")]
+        hysteresis: f64,
+    },
     SourceChanged,
-    PlayerStarted { #[serde(default)] player: Option<u8> },
-    PlayerStopped { #[serde(default)] player: Option<u8> },
-    TrackChanged { #[serde(default)] player: Option<u8> },
+    PlayerStarted {
+        #[serde(default)]
+        player: Option<u8>,
+    },
+    PlayerStopped {
+        #[serde(default)]
+        player: Option<u8>,
+    },
+    TrackChanged {
+        #[serde(default)]
+        player: Option<u8>,
+    },
     MasterPlayerChanged,
-    Onset { kind: OnsetKind, #[serde(default)] min_strength: f32 },
+    Onset {
+        kind: OnsetKind,
+        #[serde(default)]
+        min_strength: f32,
+    },
 }
 fn hyst() -> f64 {
     1.0
@@ -40,7 +75,9 @@ pub enum Quantize {
     Off,
     Beat,
     Bar,
-    Subdivision { per_beat: u8 },
+    Subdivision {
+        per_beat: u8,
+    },
 }
 
 /// An argument value; clock-derived variants are filled in at fire time.
@@ -53,7 +90,10 @@ pub enum ArgValue {
     Bool(bool),
     Bpm,
     /// (bpm − min)/(max − min) clamped to 0…1 (e.g. Resolume's normalised tempo).
-    BpmNormalized { min: f64, max: f64 },
+    BpmNormalized {
+        min: f64,
+        max: f64,
+    },
     /// 1-based.
     BeatInBar,
     BeatNumber,
@@ -65,12 +105,42 @@ pub enum ArgValue {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
-    Osc { output: String, address: String, #[serde(default)] args: Vec<ArgValue> },
-    MidiNote { output: String, channel: u8, note: u8, #[serde(default = "vel")] velocity: u8, #[serde(default = "len")] length_ms: f64 },
-    MidiCc { output: String, channel: u8, cc: u8, value: ArgValue },
-    MidiProgram { output: String, channel: u8, program: u8 },
+    Osc {
+        output: String,
+        address: String,
+        #[serde(default)]
+        args: Vec<ArgValue>,
+    },
+    MidiNote {
+        output: String,
+        channel: u8,
+        note: u8,
+        #[serde(default = "vel")]
+        velocity: u8,
+        #[serde(default = "len")]
+        length_ms: f64,
+    },
+    MidiCc {
+        output: String,
+        channel: u8,
+        cc: u8,
+        value: ArgValue,
+    },
+    MidiProgram {
+        output: String,
+        channel: u8,
+        program: u8,
+    },
     /// Set one DMX channel (1-based); optional release back to `release_value`.
-    Dmx { output: String, channel: u16, value: ArgValue, #[serde(default)] release_ms: Option<f64>, #[serde(default)] release_value: u8 },
+    Dmx {
+        output: String,
+        channel: u16,
+        value: ArgValue,
+        #[serde(default)]
+        release_ms: Option<f64>,
+        #[serde(default)]
+        release_value: u8,
+    },
 }
 fn vel() -> u8 {
     127
@@ -82,7 +152,11 @@ fn len() -> f64 {
 impl Action {
     pub fn output(&self) -> &str {
         match self {
-            Action::Osc { output, .. } | Action::MidiNote { output, .. } | Action::MidiCc { output, .. } | Action::MidiProgram { output, .. } | Action::Dmx { output, .. } => output,
+            Action::Osc { output, .. }
+            | Action::MidiNote { output, .. }
+            | Action::MidiCc { output, .. }
+            | Action::MidiProgram { output, .. }
+            | Action::Dmx { output, .. } => output,
         }
     }
 }

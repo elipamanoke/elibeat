@@ -43,11 +43,10 @@ fn simulated_players_over_udp() {
     let mut obs = Vec::new();
     let end = std::time::Instant::now() + Duration::from_millis(3000);
     while std::time::Instant::now() < end {
-        if let Ok(r) = rx.recv_timeout(Duration::from_millis(20)) {
-            if let Some(o) = st.handle(r.recv_ns, Some(r.src.ip()), &r.packet) {
+        if let Ok(r) = rx.recv_timeout(Duration::from_millis(20))
+            && let Some(o) = st.handle(r.recv_ns, Some(r.src.ip()), &r.packet) {
                 obs.push(o);
             }
-        }
         st.tick(sc_time::now_ns());
     }
     let sent = sim.stop();

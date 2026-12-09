@@ -24,7 +24,11 @@ mod tests {
     use super::*;
     #[test]
     fn roundtrip() {
-        let b = encode("/composition/tempocontroller/tempo", &[OscArg::Float(0.5), OscArg::Int(3)]).unwrap();
+        let b = encode(
+            "/composition/tempocontroller/tempo",
+            &[OscArg::Float(0.5), OscArg::Int(3)],
+        )
+        .unwrap();
         assert_eq!(b.len() % 4, 0);
         let (_, p) = rosc::decoder::decode_udp(&b).unwrap();
         let OscPacket::Message(m) = p else { panic!() };

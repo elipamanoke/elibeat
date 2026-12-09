@@ -14,7 +14,10 @@ pub enum TcnetUpdate {
     Observation(SourceObservation),
     Event(MusicalEvent),
     /// Number of TCNet nodes seen and whether a DJ controller view is attached.
-    Nodes { count: usize, attached: bool },
+    Nodes {
+        count: usize,
+        attached: bool,
+    },
 }
 
 pub struct ShowKontrolListener {
@@ -44,7 +47,10 @@ impl ShowKontrolListener {
         let handle = std::thread::Builder::new()
             .name("sc-tcnet".into())
             .spawn(move || {
-                let nc = ApplicationConfig { node_type: NodeType::Slave, ..Default::default() };
+                let nc = ApplicationConfig {
+                    node_type: NodeType::Slave,
+                    ..Default::default()
+                };
                 let mut client = TCNetClient::new(nc);
                 let mut mapper = TcnetMapper::new(cfg);
                 let mut view = None;
@@ -57,10 +63,18 @@ impl ShowKontrolListener {
                     }
                     if now as u64 - last_nodes > 1_000_000_000 {
                         last_nodes = now as u64;
-                        let _ = tx.send(TcnetUpdate::Nodes { count: client.active_nodes().len(), attached: view.is_some() });
+                        let _ = tx.send(TcnetUpdate::Nodes {
+                            count: client.active_nodes().len(),
+                            attached: view.is_some(),
+                        });
                     }
                     if let Some(v) = view.as_mut() {
-                        let layers: Vec<LayerInput> = v.get_layers().iter().enumerate().map(|(i, l)| to_input(i, l)).collect();
+                        let layers: Vec<LayerInput> = v
+                            .get_layers()
+                            .iter()
+                            .enumerate()
+                            .map(|(i, l)| to_input(i, l))
+                            .collect();
                         obs.clear();
                         ev.clear();
                         mapper.update(&layers, now, &mut obs, &mut ev);
@@ -75,7 +89,10 @@ impl ShowKontrolListener {
                 }
             })
             .expect("spawn tcnet thread");
-        Self { stop, handle: Some(handle) }
+        Self {
+            stop,
+            handle: Some(handle),
+        }
     }
 }
 

@@ -31,7 +31,10 @@ struct ClockReply {
 fn clock(st: State<AppState>) -> R<ClockReply> {
     let g = st.engine.lock();
     let e = g.as_ref().ok_or("engine not running")?;
-    Ok(ClockReply { snapshot: e.snapshot(), now_ns: sc_time::now_ns() })
+    Ok(ClockReply {
+        snapshot: e.snapshot(),
+        now_ns: sc_time::now_ns(),
+    })
 }
 
 #[tauri::command]
@@ -41,18 +44,32 @@ fn status(st: State<AppState>) -> R<Option<EngineStatus>> {
 
 #[tauri::command]
 fn command(st: State<AppState>, cmd: Command) -> R<()> {
-    st.engine.lock().as_ref().ok_or("engine not running")?.command(cmd);
+    st.engine
+        .lock()
+        .as_ref()
+        .ok_or("engine not running")?
+        .command(cmd);
     Ok(())
 }
 
 #[tauri::command]
 fn log_since(st: State<AppState>, after: u64) -> R<Vec<LogEntry>> {
-    Ok(st.engine.lock().as_ref().map(|e| e.log.since(after)).unwrap_or_default())
+    Ok(st
+        .engine
+        .lock()
+        .as_ref()
+        .map(|e| e.log.since(after))
+        .unwrap_or_default())
 }
 
 #[tauri::command]
 fn get_config(st: State<AppState>) -> R<EngineConfig> {
-    Ok(st.engine.lock().as_ref().map(|e| e.config().clone()).unwrap_or_default())
+    Ok(st
+        .engine
+        .lock()
+        .as_ref()
+        .map(|e| e.config().clone())
+        .unwrap_or_default())
 }
 
 /// Validate, restart the engine with `config` (outputs come up DISARMED) and persist it.
@@ -85,7 +102,10 @@ fn devices() -> Devices {
         audio: sc_audio_io::device::list_devices(),
         midi_in: sc_engine::midi_in::live::list_ports(),
         midi_out: sc_output::midi::list_ports().unwrap_or_default(),
-        interfaces: sc_djlink::listener::list_interfaces().into_iter().map(|i| format!("{} {}/{}", i.name, i.ip, i.prefix_len)).collect(),
+        interfaces: sc_djlink::listener::list_interfaces()
+            .into_iter()
+            .map(|i| format!("{} {}/{}", i.name, i.ip, i.prefix_len))
+            .collect(),
     }
 }
 
@@ -95,10 +115,17 @@ fn presets() -> Vec<sc_adapters::Preset> {
 }
 
 fn main() {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
     tauri::Builder::default()
         .setup(|app| {
-            let dir = app.path().app_config_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
             let config_path = dir.join("config.json");
             let cfg = match EngineConfig::load(&config_path) {
                 Ok(c) => c,
@@ -108,10 +135,22 @@ fn main() {
                 eprintln!("config rejected ({e}); starting with defaults");
                 Engine::start(EngineConfig::default())
             })?;
-            app.manage(AppState { engine: Mutex::new(Some(engine)), config_path });
+            app.manage(AppState {
+                engine: Mutex::new(Some(engine)),
+                config_path,
+            });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![clock, status, command, log_since, get_config, apply_config, devices, presets])
+        .invoke_handler(tauri::generate_handler![
+            clock,
+            status,
+            command,
+            log_since,
+            get_config,
+            apply_config,
+            devices,
+            presets
+        ])
         .run(tauri::generate_context!())
         .expect("error while running SYNC CORE");
 }

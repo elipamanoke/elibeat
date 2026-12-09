@@ -31,7 +31,11 @@ pub struct LogBuffer {
 
 impl LogBuffer {
     pub fn new(cap: usize) -> Self {
-        Self { inner: Mutex::new((VecDeque::with_capacity(cap), 0)), t0: sc_time::now_ns(), cap }
+        Self {
+            inner: Mutex::new((VecDeque::with_capacity(cap), 0)),
+            t0: sc_time::now_ns(),
+            cap,
+        }
     }
     pub fn push(&self, level: LogLevel, module: &'static str, message: impl Into<String>) {
         let message = message.into();
@@ -46,7 +50,13 @@ impl LogBuffer {
         if g.0.len() >= self.cap {
             g.0.pop_front();
         }
-        g.0.push_back(LogEntry { seq, t_ms: (sc_time::now_ns() - self.t0) as f64 / 1e6, level, module, message });
+        g.0.push_back(LogEntry {
+            seq,
+            t_ms: (sc_time::now_ns() - self.t0) as f64 / 1e6,
+            level,
+            module,
+            message,
+        });
     }
     pub fn info(&self, m: &'static str, s: impl Into<String>) {
         self.push(LogLevel::Info, m, s)
@@ -62,6 +72,12 @@ impl LogBuffer {
     }
     /// Entries with `seq > after`.
     pub fn since(&self, after: u64) -> Vec<LogEntry> {
-        self.inner.lock().0.iter().filter(|e| e.seq > after).cloned().collect()
+        self.inner
+            .lock()
+            .0
+            .iter()
+            .filter(|e| e.seq > after)
+            .cloned()
+            .collect()
     }
 }

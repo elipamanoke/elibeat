@@ -11,7 +11,11 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[derive(Parser)]
-#[command(name = "sync-core", version, about = "SYNC CORE – real-time audio & DJ show synchronization engine")]
+#[command(
+    name = "sync-core",
+    version,
+    about = "SYNC CORE – real-time audio & DJ show synchronization engine"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -95,14 +99,37 @@ enum Cmd {
 }
 
 fn main() -> Result<()> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
     match Cli::parse().cmd {
         Cmd::Devices => devices(),
-        Cmd::Run { config, wav, test_signal, arm, duration, json } => run(config, wav, test_signal, arm, duration, json),
+        Cmd::Run {
+            config,
+            wav,
+            test_signal,
+            arm,
+            duration,
+            json,
+        } => run(config, wav, test_signal, arm, duration, json),
         Cmd::Config { preset, host, out } => config_template(preset, host, out),
-        Cmd::Analyze { wav, truth, skip, beats, json } => analyze(wav, truth, skip, beats, json),
+        Cmd::Analyze {
+            wav,
+            truth,
+            skip,
+            beats,
+            json,
+        } => analyze(wav, truth, skip, beats, json),
         Cmd::GenTestAudio { out } => gen_test_audio(out),
-        Cmd::DjlinkSim { bpm, players, target, duration } => djlink_sim(bpm, players, target, duration),
+        Cmd::DjlinkSim {
+            bpm,
+            players,
+            target,
+            duration,
+        } => djlink_sim(bpm, players, target, duration),
         Cmd::DjlinkMonitor { duration } => djlink_monitor(duration),
         Cmd::Bench => bench(),
     }
@@ -143,19 +170,34 @@ fn devices() -> Result<()> {
     Ok(())
 }
 
-fn run(config: Option<PathBuf>, wav: Option<PathBuf>, test_signal: Option<f64>, arm: bool, duration: Option<f64>, json: bool) -> Result<()> {
+fn run(
+    config: Option<PathBuf>,
+    wav: Option<PathBuf>,
+    test_signal: Option<f64>,
+    arm: bool,
+    duration: Option<f64>,
+    json: bool,
+) -> Result<()> {
     let mut cfg = match &config {
         Some(p) => EngineConfig::load(p).with_context(|| format!("loading {}", p.display()))?,
         None => {
-            eprintln!("no --config given: running the demo configuration (test signal + Pro DJ Link)");
+            eprintln!(
+                "no --config given: running the demo configuration (test signal + Pro DJ Link)"
+            );
             EngineConfig::demo()
         }
     };
     if let Some(w) = wav {
-        cfg.audio = AudioSource::File { path: w, looped: true };
+        cfg.audio = AudioSource::File {
+            path: w,
+            looped: true,
+        };
     }
     if let Some(b) = test_signal {
-        cfg.audio = AudioSource::TestSignal { style: sc_testgen::Style::Techno, bpm: b };
+        cfg.audio = AudioSource::TestSignal {
+            style: sc_testgen::Style::Techno,
+            bpm: b,
+        };
     }
     let engine = Engine::start(cfg)?;
     if arm {
@@ -193,7 +235,13 @@ fn run(config: Option<PathBuf>, wav: Option<PathBuf>, test_signal: Option<f64>, 
         }
         for e in engine.log.since(log_seq) {
             log_seq = e.seq;
-            eprintln!("\r{:>9.3}s {:?} [{}] {}", e.t_ms / 1e3, e.level, e.module, e.message);
+            eprintln!(
+                "\r{:>9.3}s {:?} [{}] {}",
+                e.t_ms / 1e3,
+                e.level,
+                e.module,
+                e.message
+            );
         }
         if let Some(s) = engine.status() {
             if json {
@@ -251,8 +299,15 @@ fn config_template(presets: Vec<String>, host: String, out: Option<PathBuf>) -> 
     Ok(())
 }
 
-fn analyze(wav: PathBuf, truth: Option<PathBuf>, skip: f64, print_beats: bool, json: bool) -> Result<()> {
-    let (samples, sr) = sc_audio_io::file::load_wav_mono(&wav).with_context(|| format!("reading {}", wav.display()))?;
+fn analyze(
+    wav: PathBuf,
+    truth: Option<PathBuf>,
+    skip: f64,
+    print_beats: bool,
+    json: bool,
+) -> Result<()> {
+    let (samples, sr) = sc_audio_io::file::load_wav_mono(&wav)
+        .with_context(|| format!("reading {}", wav.display()))?;
     let dur = samples.len() as f64 / sr as f64;
     let mut a = Analyzer::new(sr, AnalyzerConfig::default());
     let mut ev = Vec::new();
@@ -265,7 +320,12 @@ fn analyze(wav: PathBuf, truth: Option<PathBuf>, skip: f64, print_beats: bool, j
         for e in &ev {
             let ts = e.sample_pos / sr as f64;
             match &e.kind {
-                AnalysisEventKind::Beat { beat_in_bar, bpm, confidence, .. } => beats.push((ts, *beat_in_bar, *bpm, *confidence)),
+                AnalysisEventKind::Beat {
+                    beat_in_bar,
+                    bpm,
+                    confidence,
+                    ..
+                } => beats.push((ts, *beat_in_bar, *bpm, *confidence)),
                 AnalysisEventKind::Section(s) => sections.push((ts, format!("{s:?}"))),
                 _ => {}
             }
@@ -281,8 +341,17 @@ fn analyze(wav: PathBuf, truth: Option<PathBuf>, skip: f64, print_beats: bool, j
         "sections": sections,
     });
     if !json {
-        println!("{}: {:.1} s, analysed {:.0}× real time", wav.display(), dur, dur / el);
-        println!("final BPM {:?}, {} beats", a.state().bpm.map(|b| (b * 100.0).round() / 100.0), beats.len());
+        println!(
+            "{}: {:.1} s, analysed {:.0}× real time",
+            wav.display(),
+            dur,
+            dur / el
+        );
+        println!(
+            "final BPM {:?}, {} beats",
+            a.state().bpm.map(|b| (b * 100.0).round() / 100.0),
+            beats.len()
+        );
         for (t, s) in &sections {
             println!("  {t:>8.2} s  {s}");
         }
@@ -299,14 +368,32 @@ fn analyze(wav: PathBuf, truth: Option<PathBuf>, skip: f64, print_beats: bool, j
         let eb = window(&beats.iter().map(|b| b.0).collect::<Vec<_>>(), skip, end);
         let f = f_measure(&rb, &eb, DEFAULT_TOLERANCE_S);
         let ph = phase_stats(&rb, &eb);
-        let rd = window(&ann.iter().filter(|a| a.1 == Some(1)).map(|a| a.0).collect::<Vec<_>>(), skip + 8.0, end);
-        let ed = window(&beats.iter().filter(|b| b.1 == 0).map(|b| b.0).collect::<Vec<_>>(), skip + 8.0, end);
+        let rd = window(
+            &ann.iter()
+                .filter(|a| a.1 == Some(1))
+                .map(|a| a.0)
+                .collect::<Vec<_>>(),
+            skip + 8.0,
+            end,
+        );
+        let ed = window(
+            &beats
+                .iter()
+                .filter(|b| b.1 == 0)
+                .map(|b| b.0)
+                .collect::<Vec<_>>(),
+            skip + 8.0,
+            end,
+        );
         let fd = f_measure(&rd, &ed, DEFAULT_TOLERANCE_S);
         report["beat_f"] = serde_json::to_value(f)?;
         report["phase"] = serde_json::to_value(ph)?;
         report["downbeat_f"] = serde_json::to_value(fd)?;
         if !json {
-            println!("beat F {:.3} (P {:.3} R {:.3}), phase error mean {:.1} ms p95 {:.1} ms, downbeat F {:.3}", f.f, f.precision, f.recall, ph.mean_abs_ms, ph.p95_abs_ms, fd.f);
+            println!(
+                "beat F {:.3} (P {:.3} R {:.3}), phase error mean {:.1} ms p95 {:.1} ms, downbeat F {:.3}",
+                f.f, f.precision, f.recall, ph.mean_abs_ms, ph.p95_abs_ms, fd.f
+            );
         }
     }
     if json {
@@ -345,7 +432,15 @@ fn gen_test_audio(out: PathBuf) -> Result<()> {
 fn djlink_sim(bpm: f64, players: u8, target: Ipv4Addr, duration: f64) -> Result<()> {
     use sc_djlink::simulator::{SimPlayer, Simulator};
     let ps = (1..=players.max(1))
-        .map(|d| SimPlayer { device: d, bpm, pitch: 1.0, master: d == 1, track_id: 100 + d as u32, start_s: (d - 1) as f64 * 0.5, stop_s: None })
+        .map(|d| SimPlayer {
+            device: d,
+            bpm,
+            pitch: 1.0,
+            master: d == 1,
+            track_id: 100 + d as u32,
+            start_s: (d - 1) as f64 * 0.5,
+            stop_s: None,
+        })
         .collect();
     let beat: SocketAddr = (target, sc_djlink::packets::PORT_BEAT).into();
     let status: SocketAddr = (target, sc_djlink::packets::PORT_STATUS).into();
@@ -368,7 +463,13 @@ fn djlink_monitor(duration: f64) -> Result<()> {
     while Instant::now() < end {
         if let Ok(r) = rx.recv_timeout(Duration::from_millis(100)) {
             let o = st.handle(r.recv_ns, Some(r.src.ip()), &r.packet);
-            println!("{:>14} {} {:?}{}", r.recv_ns / 1000, r.src, r.packet, if o.is_some() { "  ← master beat" } else { "" });
+            println!(
+                "{:>14} {} {:?}{}",
+                r.recv_ns / 1000,
+                r.src,
+                r.packet,
+                if o.is_some() { "  ← master beat" } else { "" }
+            );
         }
         st.tick(sc_time::now_ns());
     }
@@ -378,7 +479,11 @@ fn djlink_monitor(duration: f64) -> Result<()> {
 
 fn bench() -> Result<()> {
     // 1. Analysis speed.
-    let r = sc_testgen::render(&sc_testgen::scenarios::constant(sc_testgen::Style::Techno, 128.0, 64));
+    let r = sc_testgen::render(&sc_testgen::scenarios::constant(
+        sc_testgen::Style::Techno,
+        128.0,
+        64,
+    ));
     let mut a = Analyzer::new(r.sample_rate, AnalyzerConfig::default());
     let mut ev = Vec::new();
     let mut worst = 0f64;
@@ -391,7 +496,13 @@ fn bench() -> Result<()> {
     }
     let el = t.elapsed().as_secs_f64();
     let block_s = 256.0 / r.sample_rate as f64;
-    println!("analysis: {:.0}× real time, worst 256-frame block {:.0} µs ({:.1}% of its {:.2} ms budget)", r.duration() / el, worst * 1e6, worst / block_s * 100.0, block_s * 1e3);
+    println!(
+        "analysis: {:.0}× real time, worst 256-frame block {:.0} µs ({:.1}% of its {:.2} ms budget)",
+        r.duration() / el,
+        worst * 1e6,
+        worst / block_s * 100.0,
+        block_s * 1e3
+    );
 
     // 2. Output scheduling accuracy over UDP loopback.
     let rx = std::net::UdpSocket::bind("127.0.0.1:0")?;
@@ -403,7 +514,10 @@ fn bench() -> Result<()> {
         enabled: true,
         latency_ms: 0.0,
         zero_on_disarm: true,
-        kind: sc_output::OutputKind::Osc { host: "127.0.0.1".into(), port },
+        kind: sc_output::OutputKind::Osc {
+            host: "127.0.0.1".into(),
+            port,
+        },
     }]);
     std::thread::sleep(Duration::from_millis(50));
     m.arm("b", true);
@@ -411,7 +525,14 @@ fn bench() -> Result<()> {
     let mut buf = [0u8; 256];
     for _ in 0..200 {
         let due = sc_time::now_ns() + 10_000_000;
-        m.send("b", due, sc_output::OutMsg::Osc { address: "/bench".into(), args: vec![] });
+        m.send(
+            "b",
+            due,
+            sc_output::OutMsg::Osc {
+                address: "/bench".into(),
+                args: vec![],
+            },
+        );
         rx.recv(&mut buf)?;
         errs.push((sc_time::now_ns() - due) as f64 / 1e3);
     }

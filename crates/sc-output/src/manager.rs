@@ -18,10 +18,26 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OutputKind {
-    Osc { host: String, port: u16 },
-    Midi { port: String, #[serde(default)] virtual_port: bool },
-    ArtNet { host: String, universe: u16 },
-    Sacn { universe: u16, #[serde(default)] unicast: Option<String>, #[serde(default = "default_prio")] priority: u8 },
+    Osc {
+        host: String,
+        port: u16,
+    },
+    Midi {
+        port: String,
+        #[serde(default)]
+        virtual_port: bool,
+    },
+    ArtNet {
+        host: String,
+        universe: u16,
+    },
+    Sacn {
+        universe: u16,
+        #[serde(default)]
+        unicast: Option<String>,
+        #[serde(default = "default_prio")]
+        priority: u8,
+    },
 }
 fn default_prio() -> u8 {
     100
@@ -96,7 +112,11 @@ pub struct OutputManager {
 
 impl Default for OutputManager {
     fn default() -> Self {
-        Self { workers: Vec::new(), seq: AtomicU64::new(0), max_late_ns: 50_000_000 }
+        Self {
+            workers: Vec::new(),
+            seq: AtomicU64::new(0),
+            max_late_ns: 50_000_000,
+        }
     }
 }
 
@@ -123,7 +143,12 @@ impl OutputManager {
         } else {
             None
         };
-        self.workers.push(Worker { cfg, tx, shared, handle });
+        self.workers.push(Worker {
+            cfg,
+            tx,
+            shared,
+            handle,
+        });
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -136,7 +161,9 @@ impl OutputManager {
 
     /// Schedule `msg` on output `id` for monotonic time `due`.
     pub fn send(&self, id: &str, due: MonoNs, msg: OutMsg) -> bool {
-        let Some(w) = self.workers.iter().find(|w| w.cfg.id == id) else { return false };
+        let Some(w) = self.workers.iter().find(|w| w.cfg.id == id) else {
+            return false;
+        };
         if !w.shared.armed.load(Ordering::Relaxed) {
             w.shared.dropped_disarmed.fetch_add(1, Ordering::Relaxed);
             return false;
@@ -155,7 +182,9 @@ impl OutputManager {
     }
 
     pub fn is_armed(&self, id: &str) -> bool {
-        self.workers.iter().any(|w| w.cfg.id == id && w.shared.armed.load(Ordering::Relaxed))
+        self.workers
+            .iter()
+            .any(|w| w.cfg.id == id && w.shared.armed.load(Ordering::Relaxed))
     }
 
     pub fn status(&self) -> Vec<OutputStatus> {
@@ -169,7 +198,9 @@ impl OutputManager {
                     kind: match &w.cfg.kind {
                         OutputKind::Osc { host, port } => format!("OSC {host}:{port}"),
                         OutputKind::Midi { port, .. } => format!("MIDI {port}"),
-                        OutputKind::ArtNet { host, universe } => format!("Art-Net {host} U{universe}"),
+                        OutputKind::ArtNet { host, universe } => {
+                            format!("Art-Net {host} U{universe}")
+                        }
                         OutputKind::Sacn { universe, .. } => format!("sACN U{universe}"),
                     },
                     enabled: w.cfg.enabled,
@@ -203,7 +234,10 @@ impl Drop for OutputManager {
 // ---------------------------------------------------------------------------
 
 enum Sink {
-    Udp { sock: UdpSocket, dst: SocketAddr },
+    Udp {
+        sock: UdpSocket,
+        dst: SocketAddr,
+    },
     #[cfg(feature = "midi")]
     Midi(midir::MidiOutputConnection),
     None,
@@ -219,7 +253,11 @@ struct Dmx {
 }
 
 fn resolve(host: &str, port: u16) -> Result<SocketAddr, String> {
-    (host, port).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or_else(|| format!("cannot resolve {host}"))
+    (host, port)
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .next()
+        .ok_or_else(|| format!("cannot resolve {host}"))
 }
 
 fn open_sink(kind: &OutputKind) -> Result<(Sink, Option<Dmx>), String> {
@@ -228,11 +266,25 @@ fn open_sink(kind: &OutputKind) -> Result<(Sink, Option<Dmx>), String> {
         sock.set_broadcast(true).map_err(|e| e.to_string())?;
         Ok(Sink::Udp { sock, dst })
     };
-    let dmx = |sacn, artnet_universe| Dmx { data: [0; 512], seq: 0, dirty: true, last_tx: 0, sacn, artnet_universe };
+    let dmx = |sacn, artnet_universe| Dmx {
+        data: [0; 512],
+        seq: 0,
+        dirty: true,
+        last_tx: 0,
+        sacn,
+        artnet_universe,
+    };
     match kind {
         OutputKind::Osc { host, port } => Ok((udp(resolve(host, *port)?)?, None)),
-        OutputKind::ArtNet { host, universe } => Ok((udp(resolve(host, artnet::PORT)?)?, Some(dmx(None, *universe)))),
-        OutputKind::Sacn { universe, unicast, priority } => {
+        OutputKind::ArtNet { host, universe } => Ok((
+            udp(resolve(host, artnet::PORT)?)?,
+            Some(dmx(None, *universe)),
+        )),
+        OutputKind::Sacn {
+            universe,
+            unicast,
+            priority,
+        } => {
             let dst = match unicast {
                 Some(h) => resolve(h, sacn::PORT)?,
                 None => SocketAddr::from((sacn::multicast_addr(*universe), sacn::PORT)),
@@ -243,7 +295,9 @@ fn open_sink(kind: &OutputKind) -> Result<(Sink, Option<Dmx>), String> {
             Ok((udp(dst)?, Some(dmx(Some((*universe, *priority, cid)), 0))))
         }
         #[cfg(feature = "midi")]
-        OutputKind::Midi { port, virtual_port } => Ok((Sink::Midi(crate::midi::open(port, *virtual_port)?), None)),
+        OutputKind::Midi { port, virtual_port } => {
+            Ok((Sink::Midi(crate::midi::open(port, *virtual_port)?), None))
+        }
         #[cfg(not(feature = "midi"))]
         OutputKind::Midi { .. } => Err("built without MIDI support".into()),
     }
@@ -293,7 +347,10 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
             }
         }
         let next_due = heap.peek().map(|Reverse((d, _))| *d - latency);
-        let wait = next_due.map(|d| d - now - spin.as_nanos() as i64).unwrap_or(100_000_000).clamp(0, 100_000_000);
+        let wait = next_due
+            .map(|d| d - now - spin.as_nanos() as i64)
+            .unwrap_or(100_000_000)
+            .clamp(0, 100_000_000);
         match rx.recv_timeout(Duration::from_nanos(wait as u64)) {
             Ok(Cmd::Send { due, seq, msg }) => {
                 heap.push(Reverse((due, seq)));
@@ -326,7 +383,9 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
                 break;
             }
             heap.pop();
-            let Some(msg) = pending.remove(&seq) else { continue };
+            let Some(msg) = pending.remove(&seq) else {
+                continue;
+            };
             sc_time::sleep_until_precise(send_at, spin);
             let t = sc_time::now_ns();
             if t - send_at > max_late {
@@ -339,7 +398,11 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
             }
             let res: Result<(), String> = match (&mut sink, &msg) {
                 (Sink::Udp { sock, dst }, OutMsg::Osc { address, args }) if dmx.is_none() => {
-                    osc::encode(address, args).and_then(|b| sock.send_to(&b, *dst).map(|_| ()).map_err(|e| e.to_string()))
+                    osc::encode(address, args).and_then(|b| {
+                        sock.send_to(&b, *dst)
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    })
                 }
                 (_, OutMsg::Dmx { channel, values }) if dmx.is_some() => {
                     let d = dmx.as_mut().unwrap();
@@ -355,7 +418,9 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
                     c.send(&midi_buf).map_err(|e| e.to_string())
                 }
                 (Sink::None, _) => Err("output not connected".into()),
-                _ => Err(format!("message type not supported by this output: {msg:?}")),
+                _ => Err(format!(
+                    "message type not supported by this output: {msg:?}"
+                )),
             };
             match res {
                 Ok(()) => {

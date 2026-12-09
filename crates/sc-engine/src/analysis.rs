@@ -8,7 +8,9 @@ use parking_lot::Mutex;
 use sc_audio_io::AudioConsumer;
 use sc_audio_io::file::{PacedSource, TestSignalSource};
 use sc_dsp::{AnalysisEventKind, Analyzer, AnalyzerConfig};
-use sc_types::{MonoNs, MusicalEvent, OnsetKind, SectionState, SourceKind, SourceObservation, TimedEvent};
+use sc_types::{
+    MonoNs, MusicalEvent, OnsetKind, SectionState, SourceKind, SourceObservation, TimedEvent,
+};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -79,7 +81,10 @@ fn open(src: &AudioSource) -> Result<(Holder, AudioConsumer, String), String> {
         #[cfg(feature = "device")]
         AudioSource::Device(cfg) => {
             let (li, c) = sc_audio_io::device::LiveInput::open(cfg).map_err(|e| e.to_string())?;
-            let d = format!("{} @ {} Hz, {} ch, buffer {:?}", li.device_name, li.sample_rate, li.channels, li.buffer_frames);
+            let d = format!(
+                "{} @ {} Hz, {} ch, buffer {:?}",
+                li.device_name, li.sample_rate, li.channels, li.buffer_frames
+            );
             Ok((Holder::Live(li), c, d))
         }
         #[cfg(not(feature = "device"))]
@@ -91,7 +96,11 @@ fn open(src: &AudioSource) -> Result<(Holder, AudioConsumer, String), String> {
         AudioSource::TestSignal { style, bpm } => {
             let spec = sc_testgen::scenarios::constant(*style, *bpm, 64);
             let (p, c) = TestSignalSource::start(&spec);
-            Ok((Holder::Paced(p), c, format!("test signal {style:?} {bpm} BPM")))
+            Ok((
+                Holder::Paced(p),
+                c,
+                format!("test signal {style:?} {bpm} BPM"),
+            ))
         }
     }
 }
@@ -108,7 +117,15 @@ pub struct AnalysisCtx {
 
 /// Thread body. Returns when it receives `Shutdown` or its channels close.
 pub fn run(ctx: AnalysisCtx) {
-    let AnalysisCtx { source, cfg, latency_ms, tx, cmd, view, log } = ctx;
+    let AnalysisCtx {
+        source,
+        cfg,
+        latency_ms,
+        tx,
+        cmd,
+        view,
+        log,
+    } = ctx;
     let latency_ns = (latency_ms * 1e6) as MonoNs;
     let mut reconnects = 0u32;
     let mut first = true;
@@ -127,7 +144,8 @@ pub fn run(ctx: AnalysisCtx) {
                 }
                 // Retry every 3 s (device unplugged, driver busy, …).
                 match cmd.recv_timeout(Duration::from_secs(3)) {
-                    Ok(AnalysisCmd::Shutdown) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+                    Ok(AnalysisCmd::Shutdown)
+                    | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
                     _ => continue,
                 }
             }
@@ -205,7 +223,12 @@ pub fn run(ctx: AnalysisCtx) {
             for e in &events {
                 let t = cons.sample_to_ns(e.sample_pos);
                 match &e.kind {
-                    AnalysisEventKind::Beat { bpm, confidence, beat_in_bar, .. } => {
+                    AnalysisEventKind::Beat {
+                        bpm,
+                        confidence,
+                        beat_in_bar,
+                        ..
+                    } => {
                         let det = now - t;
                         delay_acc.0 += det as f64 / 1e6;
                         delay_acc.1 += 1;
@@ -228,16 +251,35 @@ pub fn run(ctx: AnalysisCtx) {
                         if onsets.len() >= 64 {
                             onsets.pop_front();
                         }
-                        onsets.push_back(OnsetMark { at_ns: t, kind: *kind, strength: *strength });
-                        let _ = tx.try_send(CoreMsg::Event(TimedEvent { at_ns: t, event: MusicalEvent::Onset { kind: *kind, strength: *strength } }));
+                        onsets.push_back(OnsetMark {
+                            at_ns: t,
+                            kind: *kind,
+                            strength: *strength,
+                        });
+                        let _ = tx.try_send(CoreMsg::Event(TimedEvent {
+                            at_ns: t,
+                            event: MusicalEvent::Onset {
+                                kind: *kind,
+                                strength: *strength,
+                            },
+                        }));
                     }
                     AnalysisEventKind::TempoChanged { from: Some(f), to } => {
-                        let _ = tx.try_send(CoreMsg::Event(TimedEvent { at_ns: t, event: MusicalEvent::TempoChange { from_bpm: *f, to_bpm: *to } }));
+                        let _ = tx.try_send(CoreMsg::Event(TimedEvent {
+                            at_ns: t,
+                            event: MusicalEvent::TempoChange {
+                                from_bpm: *f,
+                                to_bpm: *to,
+                            },
+                        }));
                     }
                     AnalysisEventKind::TempoChanged { .. } => {}
                     AnalysisEventKind::Section(ev) => {
                         log.info("audio", format!("section: {ev:?}"));
-                        let _ = tx.try_send(CoreMsg::Event(TimedEvent { at_ns: t, event: ev.clone() }));
+                        let _ = tx.try_send(CoreMsg::Event(TimedEvent {
+                            at_ns: t,
+                            event: ev.clone(),
+                        }));
                     }
                 }
             }
@@ -260,7 +302,11 @@ pub fn run(ctx: AnalysisCtx) {
                 v.onsets = onsets.iter().cloned().collect();
                 v.last_beat_ns = last_beat_ns;
                 v.last_beat_in_bar = last_bib;
-                v.load_pct = if audio_ns > 0 { (busy_ns as f64 / audio_ns as f64 * 100.0) as f32 } else { 0.0 };
+                v.load_pct = if audio_ns > 0 {
+                    (busy_ns as f64 / audio_ns as f64 * 100.0) as f32
+                } else {
+                    0.0
+                };
                 v.backlog_ms = cons.backlog() as f32 * 1000.0 / sr as f32;
                 v.dropped_samples = c.dropped.load(Relaxed);
                 v.driver_errors = c.errors.load(Relaxed);

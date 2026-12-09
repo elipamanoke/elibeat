@@ -25,12 +25,25 @@ pub struct MidiClockGen {
 
 impl MidiClockGen {
     pub fn new(output: impl Into<String>) -> Self {
-        Self { output: output.into(), lookahead_ns: 40_000_000, transport: true, running: false, last_pulse: None }
+        Self {
+            output: output.into(),
+            lookahead_ns: 40_000_000,
+            transport: true,
+            running: false,
+            last_pulse: None,
+        }
     }
 
     pub fn tick(&mut self, s: &ClockSnapshot, now: MonoNs, out: &mut Vec<Scheduled>) {
         let active = matches!(s.status, SyncStatus::Locked | SyncStatus::Freewheel) && s.bpm > 1.0;
-        let put = |out: &mut Vec<Scheduled>, due, m| out.push(Scheduled { output: self.output.clone(), due_ns: due, msg: OutMsg::Midi(m), rule_id: "midi_clock".into() });
+        let put = |out: &mut Vec<Scheduled>, due, m| {
+            out.push(Scheduled {
+                output: self.output.clone(),
+                due_ns: due,
+                msg: OutMsg::Midi(m),
+                rule_id: "midi_clock".into(),
+            })
+        };
         if !active {
             if self.running && self.transport {
                 put(out, now, MidiMsg::Stop);
@@ -45,7 +58,11 @@ impl MidiClockGen {
         if let Some(l) = self.last_pulse {
             // Clock jumps backwards (snap) must not repeat pulses; forward gaps
             // beyond one beat restart from now.
-            first = if l + 1 >= first - 24 { (l + 1).max(first) } else { first };
+            first = if l + 1 >= first - 24 {
+                (l + 1).max(first)
+            } else {
+                first
+            };
         }
         let last = (horizon * 24.0).floor() as i64;
         if !self.running {
@@ -63,7 +80,15 @@ impl MidiClockGen {
             let t0 = time_of(s, first as f64 / 24.0);
             if self.transport {
                 put(out, t0 - 1_000_000, MidiMsg::SongPosition { sixteenths });
-                put(out, t0 - 500_000, if sixteenths == 0 { MidiMsg::Start } else { MidiMsg::Continue });
+                put(
+                    out,
+                    t0 - 500_000,
+                    if sixteenths == 0 {
+                        MidiMsg::Start
+                    } else {
+                        MidiMsg::Continue
+                    },
+                );
             }
             self.running = true;
         }
@@ -87,7 +112,12 @@ pub struct StateStream {
 
 impl StateStream {
     pub fn new(output: impl Into<String>, prefix: impl Into<String>, rate_hz: f64) -> Self {
-        Self { output: output.into(), prefix: prefix.into(), rate_hz, last: 0 }
+        Self {
+            output: output.into(),
+            prefix: prefix.into(),
+            rate_hz,
+            last: 0,
+        }
     }
     pub fn tick(&mut self, s: &ClockSnapshot, now: MonoNs, out: &mut Vec<Scheduled>) {
         if now - self.last < (1e9 / self.rate_hz.max(0.1)) as MonoNs {
@@ -95,12 +125,35 @@ impl StateStream {
         }
         self.last = now;
         let p = &self.prefix;
-        let mut put = |a: String, args: Vec<OscArg>| out.push(Scheduled { output: self.output.clone(), due_ns: now, msg: OutMsg::Osc { address: a, args }, rule_id: "state_stream".into() });
+        let mut put = |a: String, args: Vec<OscArg>| {
+            out.push(Scheduled {
+                output: self.output.clone(),
+                due_ns: now,
+                msg: OutMsg::Osc { address: a, args },
+                rule_id: "state_stream".into(),
+            })
+        };
         put(format!("{p}/bpm"), vec![OscArg::Float(s.bpm as f32)]);
-        put(format!("{p}/beat"), vec![OscArg::Int(s.bar_number as i32 + 1), OscArg::Int(s.beat_in_bar as i32 + 1), OscArg::Int(s.beat_number as i32)]);
-        put(format!("{p}/phase"), vec![OscArg::Float(s.beat_phase as f32), OscArg::Float(s.bar_phase as f32)]);
+        put(
+            format!("{p}/beat"),
+            vec![
+                OscArg::Int(s.bar_number as i32 + 1),
+                OscArg::Int(s.beat_in_bar as i32 + 1),
+                OscArg::Int(s.beat_number as i32),
+            ],
+        );
+        put(
+            format!("{p}/phase"),
+            vec![
+                OscArg::Float(s.beat_phase as f32),
+                OscArg::Float(s.bar_phase as f32),
+            ],
+        );
         put(format!("{p}/confidence"), vec![OscArg::Float(s.confidence)]);
-        put(format!("{p}/status"), vec![OscArg::Str(format!("{:?}", s.status).to_lowercase())]);
+        put(
+            format!("{p}/status"),
+            vec![OscArg::Str(format!("{:?}", s.status).to_lowercase())],
+        );
     }
 }
 
@@ -119,7 +172,13 @@ pub struct DmxBeatChannels {
 
 impl DmxBeatChannels {
     pub fn new(output: impl Into<String>, start_channel: u16) -> Self {
-        Self { output: output.into(), start_channel, rate_hz: 44.0, pulse_ms: 60.0, last: 0 }
+        Self {
+            output: output.into(),
+            start_channel,
+            rate_hz: 44.0,
+            pulse_ms: 60.0,
+            last: 0,
+        }
     }
     pub fn tick(&mut self, s: &ClockSnapshot, now: MonoNs, out: &mut Vec<Scheduled>) {
         if now - self.last < (1e9 / self.rate_hz.max(1.0)) as MonoNs {
@@ -135,10 +194,24 @@ impl DmxBeatChannels {
         let bib = ((pos - bar_start).floor().rem_euclid(bpb)) as u8 + 1;
         let pulse = active && phase * 60e3 / s.bpm.max(1.0) < self.pulse_ms;
         let v = if active {
-            vec![(s.bpm - 50.0).clamp(0.0, 255.0).round() as u8, ((1.0 - phase) * 255.0) as u8, ((1.0 - bar_phase) * 255.0) as u8, bib, if pulse { 255 } else { 0 }]
+            vec![
+                (s.bpm - 50.0).clamp(0.0, 255.0).round() as u8,
+                ((1.0 - phase) * 255.0) as u8,
+                ((1.0 - bar_phase) * 255.0) as u8,
+                bib,
+                if pulse { 255 } else { 0 },
+            ]
         } else {
             vec![0; 5]
         };
-        out.push(Scheduled { output: self.output.clone(), due_ns: now, msg: OutMsg::Dmx { channel: self.start_channel, values: v }, rule_id: "dmx_beat".into() });
+        out.push(Scheduled {
+            output: self.output.clone(),
+            due_ns: now,
+            msg: OutMsg::Dmx {
+                channel: self.start_channel,
+                values: v,
+            },
+            rule_id: "dmx_beat".into(),
+        });
     }
 }

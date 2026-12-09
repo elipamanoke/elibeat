@@ -16,9 +16,18 @@ pub const CONFIG_SCHEMA: u32 = 1;
 pub enum AudioSource {
     Off,
     Device(AudioInputConfig),
-    File { path: PathBuf, #[serde(default = "yes")] looped: bool },
+    File {
+        path: PathBuf,
+        #[serde(default = "yes")]
+        looped: bool,
+    },
     /// Built-in synthetic music (no hardware needed).
-    TestSignal { #[serde(default = "default_style")] style: sc_testgen::Style, #[serde(default = "default_bpm")] bpm: f64 },
+    TestSignal {
+        #[serde(default = "default_style")]
+        style: sc_testgen::Style,
+        #[serde(default = "default_bpm")]
+        bpm: f64,
+    },
 }
 fn yes() -> bool {
     true
@@ -40,7 +49,12 @@ pub struct ShowKontrolSettings {
 }
 impl Default for ShowKontrolSettings {
     fn default() -> Self {
-        Self { enabled: false, latency_ms: 2.0, prefer_master_layer: false, fixed_layer: None }
+        Self {
+            enabled: false,
+            latency_ms: 2.0,
+            prefer_master_layer: false,
+            fixed_layer: None,
+        }
     }
 }
 
@@ -56,7 +70,12 @@ pub struct MidiInSettings {
 }
 impl Default for MidiInSettings {
     fn default() -> Self {
-        Self { enabled: false, port: String::new(), latency_ms: 0.0, beats_per_bar: 4 }
+        Self {
+            enabled: false,
+            port: String::new(),
+            latency_ms: 0.0,
+            beats_per_bar: 4,
+        }
     }
 }
 
@@ -104,7 +123,10 @@ impl Default for EngineConfig {
             analyzer: AnalyzerConfig::default(),
             audio_latency_ms: 0.0,
             sync: SyncConfig::default(),
-            djlink: DjLinkConfig { enabled: false, ..Default::default() },
+            djlink: DjLinkConfig {
+                enabled: false,
+                ..Default::default()
+            },
             showkontrol: ShowKontrolSettings::default(),
             midi_in: MidiInSettings::default(),
             outputs: Vec::new(),
@@ -121,7 +143,11 @@ impl EngineConfig {
         let s = std::fs::read_to_string(path)?;
         let c: Self = serde_json::from_str(&s)?;
         if c.schema > CONFIG_SCHEMA {
-            anyhow::bail!("config schema {} is newer than supported {}", c.schema, CONFIG_SCHEMA);
+            anyhow::bail!(
+                "config schema {} is newer than supported {}",
+                c.schema,
+                CONFIG_SCHEMA
+            );
         }
         c.validate()?;
         Ok(c)
@@ -146,9 +172,16 @@ impl EngineConfig {
                 }
             }
         }
-        let max_lat = self.outputs.iter().map(|o| o.latency_ms).fold(0.0, f64::max);
+        let max_lat = self
+            .outputs
+            .iter()
+            .map(|o| o.latency_ms)
+            .fold(0.0, f64::max);
         if self.trigger_lookahead_ms < max_lat + 5.0 {
-            anyhow::bail!("trigger_lookahead_ms ({}) must exceed the largest output latency ({max_lat}) + 5 ms", self.trigger_lookahead_ms);
+            anyhow::bail!(
+                "trigger_lookahead_ms ({}) must exceed the largest output latency ({max_lat}) + 5 ms",
+                self.trigger_lookahead_ms
+            );
         }
         Ok(())
     }
@@ -156,8 +189,14 @@ impl EngineConfig {
     /// A ready-to-run demo: synthetic audio, all sources on, a loopback OSC output.
     pub fn demo() -> Self {
         Self {
-            audio: AudioSource::TestSignal { style: sc_testgen::Style::Techno, bpm: 128.0 },
-            djlink: DjLinkConfig { enabled: true, ..Default::default() },
+            audio: AudioSource::TestSignal {
+                style: sc_testgen::Style::Techno,
+                bpm: 128.0,
+            },
+            djlink: DjLinkConfig {
+                enabled: true,
+                ..Default::default()
+            },
             ..Default::default()
         }
     }

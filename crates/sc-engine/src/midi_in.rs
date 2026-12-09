@@ -26,7 +26,11 @@ pub struct MidiClockDecoder {
 
 impl MidiClockDecoder {
     pub fn new(beats_per_bar: u8, latency_ms: f64) -> Self {
-        Self { beats_per_bar: beats_per_bar.max(1), latency_ns: (latency_ms * 1e6) as MonoNs, ..Default::default() }
+        Self {
+            beats_per_bar: beats_per_bar.max(1),
+            latency_ns: (latency_ms * 1e6) as MonoNs,
+            ..Default::default()
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -106,7 +110,12 @@ impl MidiClockDecoder {
                     let bpm = self.bpm?;
                     // Beat time from the fitted line (less jitter than the raw pulse).
                     let period = 60e9 / bpm / 24.0;
-                    let mean_resid = self.times.iter().map(|&(q, tq)| tq as f64 - (q - p) as f64 * period).sum::<f64>() / self.times.len() as f64;
+                    let mean_resid = self
+                        .times
+                        .iter()
+                        .map(|&(q, tq)| tq as f64 - (q - p) as f64 * period)
+                        .sum::<f64>()
+                        / self.times.len() as f64;
                     let beat = p / 24;
                     let bpb = self.beats_per_bar as i64;
                     return Some(SourceObservation {
@@ -140,8 +149,15 @@ pub struct Timecode {
 
 impl Timecode {
     pub fn to_seconds(&self) -> f64 {
-        let fps = if self.fps > 29.0 && self.fps < 30.0 { 30.0 } else { self.fps as f64 };
-        self.hours as f64 * 3600.0 + self.minutes as f64 * 60.0 + self.seconds as f64 + self.frames as f64 / fps.max(1.0)
+        let fps = if self.fps > 29.0 && self.fps < 30.0 {
+            30.0
+        } else {
+            self.fps as f64
+        };
+        self.hours as f64 * 3600.0
+            + self.minutes as f64 * 60.0
+            + self.seconds as f64
+            + self.frames as f64 / fps.max(1.0)
     }
 }
 
@@ -180,7 +196,13 @@ impl MtcDecoder {
                 return Some(tc2);
             }
         } else if msg.len() == 10 && msg[..5] == [0xf0, 0x7f, 0x7f, 0x01, 0x01] {
-            let tc = Timecode { hours: msg[5] & 0x1f, minutes: msg[6], seconds: msg[7], frames: msg[8], fps: rate(msg[5] >> 5) };
+            let tc = Timecode {
+                hours: msg[5] & 0x1f,
+                minutes: msg[6],
+                seconds: msg[7],
+                frames: msg[8],
+                fps: rate(msg[5] >> 5),
+            };
             self.last = Some((tc, t));
             return Some(tc);
         }
@@ -196,18 +218,30 @@ pub mod live {
     use sc_types::MonoNs;
 
     pub fn list_ports() -> Vec<String> {
-        let Ok(m) = MidiInput::new("SYNC CORE in") else { return Vec::new() };
-        m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect()
+        let Ok(m) = MidiInput::new("SYNC CORE in") else {
+            return Vec::new();
+        };
+        m.ports()
+            .iter()
+            .filter_map(|p| m.port_name(p).ok())
+            .collect()
     }
 
-    pub fn open(port: &str, tx: Sender<(MonoNs, Vec<u8>)>) -> Result<MidiInputConnection<()>, String> {
+    pub fn open(
+        port: &str,
+        tx: Sender<(MonoNs, Vec<u8>)>,
+    ) -> Result<MidiInputConnection<()>, String> {
         let mut m = MidiInput::new("SYNC CORE in").map_err(|e| e.to_string())?;
         m.ignore(Ignore::ActiveSense);
         let want = port.to_lowercase();
         let p = m
             .ports()
             .into_iter()
-            .find(|p| m.port_name(p).map(|n| n.to_lowercase().contains(&want)).unwrap_or(false))
+            .find(|p| {
+                m.port_name(p)
+                    .map(|n| n.to_lowercase().contains(&want))
+                    .unwrap_or(false)
+            })
             .ok_or_else(|| format!("MIDI input '{port}' not found"))?;
         m.connect(
             &p,
@@ -274,14 +308,28 @@ mod tests {
         // 01:02:03:04 @ 25 fps: rate code 1 → hours byte = 0b0_01_00001
         let (h, m, s, f) = (1u8, 2u8, 3u8, 4u8);
         let hr = h | (1 << 5);
-        let pieces = [f & 0xf, f >> 4, s & 0xf, s >> 4, m & 0xf, m >> 4, hr & 0xf, hr >> 4];
+        let pieces = [
+            f & 0xf,
+            f >> 4,
+            s & 0xf,
+            s >> 4,
+            m & 0xf,
+            m >> 4,
+            hr & 0xf,
+            hr >> 4,
+        ];
         let mut tc = None;
         for (i, p) in pieces.iter().enumerate() {
             tc = d.handle(&[0xf1, ((i as u8) << 4) | p], 0).or(tc);
         }
         let tc = tc.unwrap();
-        assert_eq!((tc.hours, tc.minutes, tc.seconds, tc.frames, tc.fps), (1, 2, 3, 6, 25.0));
-        let full = d.handle(&[0xf0, 0x7f, 0x7f, 0x01, 0x01, hr, m, s, f, 0xf7], 0).unwrap();
+        assert_eq!(
+            (tc.hours, tc.minutes, tc.seconds, tc.frames, tc.fps),
+            (1, 2, 3, 6, 25.0)
+        );
+        let full = d
+            .handle(&[0xf0, 0x7f, 0x7f, 0x01, 0x01, hr, m, s, f, 0xf7], 0)
+            .unwrap();
         assert_eq!(full.frames, 4);
         assert!((full.to_seconds() - 3723.16).abs() < 1e-9);
     }

@@ -2,7 +2,18 @@
 
 use serde::Serialize;
 
-const BUCKETS_US: [i64; 10] = [50, 100, 250, 500, 1_000, 2_000, 5_000, 10_000, 50_000, i64::MAX];
+const BUCKETS_US: [i64; 10] = [
+    50,
+    100,
+    250,
+    500,
+    1_000,
+    2_000,
+    5_000,
+    10_000,
+    50_000,
+    i64::MAX,
+];
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct LatencyStats {
@@ -30,7 +41,11 @@ impl LatencyStats {
         self.hist[i] += 1;
     }
     pub fn mean_us(&self) -> f64 {
-        if self.count == 0 { 0.0 } else { self.sum_us as f64 / self.count as f64 }
+        if self.count == 0 {
+            0.0
+        } else {
+            self.sum_us as f64 / self.count as f64
+        }
     }
     /// Upper bound (µs) below which `q` of the samples fall.
     pub fn quantile_bound_us(&self, q: f64) -> i64 {

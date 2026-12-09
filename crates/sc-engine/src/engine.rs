@@ -9,7 +9,10 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use parking_lot::Mutex;
 use sc_clock::TapTempo;
 use sc_djlink::{DjLinkListener, DjLinkState, MasterMode};
-use sc_events::{DmxBeatChannels, MidiClockGen, Scheduled, StateStream, TriggerEngine, TriggerEngineConfig, TriggerRule};
+use sc_events::{
+    DmxBeatChannels, MidiClockGen, Scheduled, StateStream, TriggerEngine, TriggerEngineConfig,
+    TriggerRule,
+};
 use sc_output::OutputManager;
 use sc_sync::{ArbitrationMode, SyncEngine};
 use sc_types::{ClockSnapshot, MonoNs, MusicalEvent, SourceKind, SourceObservation, TimedEvent};
@@ -45,9 +48,15 @@ pub enum Command {
     DoubleTempo,
     ResetAnalysis,
     SetArbitration(ArbitrationMode),
-    SetSourceEnabled { source: SourceKind, enabled: bool },
+    SetSourceEnabled {
+        source: SourceKind,
+        enabled: bool,
+    },
     SetDjLinkMaster(MasterMode),
-    Arm { output: String, armed: bool },
+    Arm {
+        output: String,
+        armed: bool,
+    },
     ArmAll(bool),
     SetRules(Vec<TriggerRule>),
     TestRule(String),
@@ -80,7 +89,10 @@ impl Engine {
     pub fn start(cfg: EngineConfig) -> anyhow::Result<Self> {
         cfg.validate()?;
         let log = Arc::new(LogBuffer::new(1000));
-        log.info("engine", format!("SYNC CORE {} starting", env!("CARGO_PKG_VERSION")));
+        log.info(
+            "engine",
+            format!("SYNC CORE {} starting", env!("CARGO_PKG_VERSION")),
+        );
         let (core_tx, core_rx) = bounded::<CoreMsg>(4096);
         let (cmd_tx, cmd_rx) = unbounded::<Command>();
         let shared = Arc::new(Shared {
@@ -101,7 +113,9 @@ impl Engine {
                 view: shared.audio.clone(),
                 log: log.clone(),
             };
-            let h = std::thread::Builder::new().name("sc-analysis".into()).spawn(move || analysis::run(ctx))?;
+            let h = std::thread::Builder::new()
+                .name("sc-analysis".into())
+                .spawn(move || analysis::run(ctx))?;
             (Some(atx), Some(h))
         } else {
             (None, None)
@@ -116,13 +130,15 @@ impl Engine {
             }
             log.info("djlink", format!("listening on ports {:?}", l.bound));
             let ctx = core_tx.clone();
-            std::thread::Builder::new().name("sc-djlink-fwd".into()).spawn(move || {
-                for r in rx {
-                    if ctx.send(CoreMsg::DjLink(r)).is_err() {
-                        break;
+            std::thread::Builder::new()
+                .name("sc-djlink-fwd".into())
+                .spawn(move || {
+                    for r in rx {
+                        if ctx.send(CoreMsg::DjLink(r)).is_err() {
+                            break;
+                        }
                     }
-                }
-            })?;
+                })?;
             Some(Arc::new(l))
         } else {
             None
@@ -134,17 +150,23 @@ impl Engine {
             let (tx, rx) = unbounded();
             let sk = &cfg.showkontrol;
             let l = sc_showkontrol::live::ShowKontrolListener::start(
-                sc_showkontrol::ShowKontrolConfig { latency_ms: sk.latency_ms, prefer_master_layer: sk.prefer_master_layer, fixed_layer: sk.fixed_layer },
+                sc_showkontrol::ShowKontrolConfig {
+                    latency_ms: sk.latency_ms,
+                    prefer_master_layer: sk.prefer_master_layer,
+                    fixed_layer: sk.fixed_layer,
+                },
                 tx,
             );
             let ctx = core_tx.clone();
-            std::thread::Builder::new().name("sc-tcnet-fwd".into()).spawn(move || {
-                for r in rx {
-                    if ctx.send(CoreMsg::Tcnet(r)).is_err() {
-                        break;
+            std::thread::Builder::new()
+                .name("sc-tcnet-fwd".into())
+                .spawn(move || {
+                    for r in rx {
+                        if ctx.send(CoreMsg::Tcnet(r)).is_err() {
+                            break;
+                        }
                     }
-                }
-            })?;
+                })?;
             log.info("showkontrol", "TCNet node started (passive slave)");
             Some(l)
         } else {
@@ -152,11 +174,18 @@ impl Engine {
         };
         #[cfg(not(feature = "tcnet"))]
         if cfg.showkontrol.enabled {
-            log.warn("showkontrol", "this build has no TCNet support (feature 'tcnet')");
+            log.warn(
+                "showkontrol",
+                "this build has no TCNet support (feature 'tcnet')",
+            );
         }
 
         // ---- MIDI in ----
-        let mut midi_view = MidiInView { enabled: cfg.midi_in.enabled, port: cfg.midi_in.port.clone(), ..Default::default() };
+        let mut midi_view = MidiInView {
+            enabled: cfg.midi_in.enabled,
+            port: cfg.midi_in.port.clone(),
+            ..Default::default()
+        };
         #[cfg(feature = "midi")]
         let midi_in = if cfg.midi_in.enabled {
             let (tx, rx) = bounded(4096);
@@ -165,13 +194,15 @@ impl Engine {
                     midi_view.connected = true;
                     log.info("midi", format!("MIDI input '{}' open", cfg.midi_in.port));
                     let ctx = core_tx.clone();
-                    std::thread::Builder::new().name("sc-midi-fwd".into()).spawn(move || {
-                        for (t, b) in rx {
-                            if ctx.send(CoreMsg::Midi(t, b)).is_err() {
-                                break;
+                    std::thread::Builder::new()
+                        .name("sc-midi-fwd".into())
+                        .spawn(move || {
+                            for (t, b) in rx {
+                                if ctx.send(CoreMsg::Midi(t, b)).is_err() {
+                                    break;
+                                }
                             }
-                        }
-                    })?;
+                        })?;
                     Some(c)
                 }
                 Err(e) => {
@@ -187,7 +218,10 @@ impl Engine {
         // ---- outputs + core ----
         let outputs = OutputManager::new(&cfg.outputs);
         for o in &cfg.outputs {
-            log.info("output", format!("output '{}' ({}) created – DISARMED", o.id, o.name));
+            log.info(
+                "output",
+                format!("output '{}' ({}) created – DISARMED", o.id, o.name),
+            );
         }
         let core_ctx = CoreCtx {
             cfg: cfg.clone(),
@@ -200,7 +234,9 @@ impl Engine {
             djlink: djlink.clone(),
             midi_view,
         };
-        let core = std::thread::Builder::new().name("sc-core".into()).spawn(move || core_loop(core_ctx))?;
+        let core = std::thread::Builder::new()
+            .name("sc-core".into())
+            .spawn(move || core_loop(core_ctx))?;
         drop(core_tx);
 
         Ok(Self {
@@ -277,25 +313,58 @@ struct CoreCtx {
 }
 
 fn core_loop(ctx: CoreCtx) {
-    let CoreCtx { mut cfg, rx, cmd, shared, log, outputs, analysis_tx, djlink, mut midi_view } = ctx;
+    let CoreCtx {
+        mut cfg,
+        rx,
+        cmd,
+        shared,
+        log,
+        outputs,
+        analysis_tx,
+        djlink,
+        mut midi_view,
+    } = ctx;
     let t_start = sc_time::now_ns();
     let mut sync = SyncEngine::new(cfg.sync.clone());
     let mut dj = DjLinkState::new(cfg.djlink.master, cfg.djlink.latency_ms);
     let mut midi_clk = MidiClockDecoder::new(cfg.midi_in.beats_per_bar, cfg.midi_in.latency_ms);
     let mut mtc = MtcDecoder::default();
-    let mut triggers = TriggerEngine::new(TriggerEngineConfig { lookahead_ns: (cfg.trigger_lookahead_ms * 1e6) as MonoNs, require_running: true }, cfg.rules.clone());
+    let mut triggers = TriggerEngine::new(
+        TriggerEngineConfig {
+            lookahead_ns: (cfg.trigger_lookahead_ms * 1e6) as MonoNs,
+            require_running: true,
+        },
+        cfg.rules.clone(),
+    );
     let g = &cfg.generators;
     let mut midi_gen = g.midi_clock_output.as_ref().map(|o| {
         let mut m = MidiClockGen::new(o.clone());
         m.transport = g.midi_clock_transport;
         m
     });
-    let mut state_gen = g.osc_state_output.as_ref().map(|o| StateStream::new(o.clone(), g.osc_state_prefix.clone().unwrap_or("/sync-core".into()), g.osc_state_rate_hz.unwrap_or(30.0)));
-    let mut dmx_gen = g.dmx_beat_output.as_ref().map(|o| DmxBeatChannels::new(o.clone(), g.dmx_beat_channel.unwrap_or(1)));
+    let mut state_gen = g.osc_state_output.as_ref().map(|o| {
+        StateStream::new(
+            o.clone(),
+            g.osc_state_prefix.clone().unwrap_or("/sync-core".into()),
+            g.osc_state_rate_hz.unwrap_or(30.0),
+        )
+    });
+    let mut dmx_gen = g
+        .dmx_beat_output
+        .as_ref()
+        .map(|o| DmxBeatChannels::new(o.clone(), g.dmx_beat_channel.unwrap_or(1)));
     #[cfg(feature = "tcnet")]
-    let mut sk_view = ShowKontrolView { enabled: cfg.showkontrol.enabled, available: true, ..Default::default() };
+    let mut sk_view = ShowKontrolView {
+        enabled: cfg.showkontrol.enabled,
+        available: true,
+        ..Default::default()
+    };
     #[cfg(not(feature = "tcnet"))]
-    let sk_view = ShowKontrolView { enabled: cfg.showkontrol.enabled, available: false, ..Default::default() };
+    let sk_view = ShowKontrolView {
+        enabled: cfg.showkontrol.enabled,
+        available: false,
+        ..Default::default()
+    };
 
     let mut tap = TapTempo::default();
     let mut musical: Vec<MusicalEvent> = Vec::with_capacity(32);
@@ -331,7 +400,19 @@ fn core_loop(ctx: CoreCtx) {
         // ---------- commands ----------
         loop {
             match cmd.try_recv() {
-                Ok(c) => handle_command(c, now, &mut sync, &mut triggers, &mut tap, &mut dj, &outputs, analysis_tx.as_ref(), &log, &mut sched, &mut cfg),
+                Ok(c) => handle_command(
+                    c,
+                    now,
+                    &mut sync,
+                    &mut triggers,
+                    &mut tap,
+                    &mut dj,
+                    &outputs,
+                    analysis_tx.as_ref(),
+                    &log,
+                    &mut sched,
+                    &mut cfg,
+                ),
                 Err(crossbeam_channel::TryRecvError::Empty) => break,
                 Err(crossbeam_channel::TryRecvError::Disconnected) => {
                     outputs.arm("*", false);
@@ -454,7 +535,14 @@ fn core_loop(ctx: CoreCtx) {
                 showkontrol: sk_view.clone(),
                 midi_in: midi_view.clone(),
                 outputs: outputs.status(),
-                recent_triggers: triggers.log.entries.iter().rev().take(50).cloned().collect(),
+                recent_triggers: triggers
+                    .log
+                    .entries
+                    .iter()
+                    .rev()
+                    .take(50)
+                    .cloned()
+                    .collect(),
                 triggers_fired: triggers.log.total,
                 metrics: metrics.clone(),
                 log_seq: log.last_seq(),
@@ -527,16 +615,32 @@ fn handle_command(
             sc.sources.entry(source).or_default().enabled = enabled;
             sync.set_config(sc.clone());
             cfg.sync = sc;
-            log.info("sync", format!("{} {}", source.label(), if enabled { "enabled" } else { "disabled" }));
+            log.info(
+                "sync",
+                format!(
+                    "{} {}",
+                    source.label(),
+                    if enabled { "enabled" } else { "disabled" }
+                ),
+            );
         }
         Command::SetDjLinkMaster(m) => dj.set_mode(m, now),
         Command::Arm { output, armed } => {
             outputs.arm(&output, armed);
-            log.warn("output", format!("output '{output}' {}", if armed { "ARMED" } else { "disarmed" }));
+            log.warn(
+                "output",
+                format!(
+                    "output '{output}' {}",
+                    if armed { "ARMED" } else { "disarmed" }
+                ),
+            );
         }
         Command::ArmAll(armed) => {
             outputs.arm("*", armed);
-            log.warn("output", format!("all outputs {}", if armed { "ARMED" } else { "disarmed" }));
+            log.warn(
+                "output",
+                format!("all outputs {}", if armed { "ARMED" } else { "disarmed" }),
+            );
         }
         Command::SetRules(r) => {
             log.info("triggers", format!("{} rules loaded", r.len()));
