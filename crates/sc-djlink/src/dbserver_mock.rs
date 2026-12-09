@@ -286,6 +286,37 @@ fn serve(mut s: TcpStream, device: u8, tracks: &HashMap<u32, TrackData>) -> std:
                     .unwrap_or_default();
                 vec![binary(m.txid, kind::WAVEFORM_PREVIEW, m.kind, blob)]
             }
+            kind::GET_ANALYSIS_TAG => {
+                let want_pssi = m.number(2) == Some(u32::from_le_bytes(*b"PSSI"))
+                    && m.number(3) == Some(u32::from_le_bytes(*b"EXT\0"));
+                let blob = track(1)
+                    .filter(|t| want_pssi && !t.phrases.is_empty())
+                    .map(|t| {
+                        let mood = t.mood.unwrap_or(sc_track::PhraseMood::High);
+                        let ph: Vec<(u16, u16, u16)> = t
+                            .phrases
+                            .iter()
+                            .map(|p| {
+                                (
+                                    p.start_beat as u16,
+                                    sc_rekordbox::anlz::phrase_code(mood, &p.kind),
+                                    p.fill_start_beat.unwrap_or(0) as u16,
+                                )
+                            })
+                            .collect();
+                        let mood_code = match mood {
+                            sc_track::PhraseMood::High => 1,
+                            sc_track::PhraseMood::Mid => 2,
+                            sc_track::PhraseMood::Low => 3,
+                        };
+                        let end = t.phrases.last().map_or(0, |p| p.end_beat) as u16;
+                        sc_rekordbox::anlz::build::Builder::new()
+                            .pssi(mood_code, end, &ph, true)
+                            .raw_tags()
+                    })
+                    .unwrap_or_default();
+                vec![binary(m.txid, kind::ANALYSIS_TAG, m.kind, blob)]
+            }
             kind::MENU_CLOSE => vec![],
             _ => vec![Message::new(m.txid, kind::ERROR, vec![])],
         };
@@ -366,6 +397,21 @@ mod tests {
                     color: None,
                 },
             ],
+            phrases: vec![
+                sc_track::Phrase {
+                    start_beat: 1,
+                    end_beat: 65,
+                    kind: "intro".into(),
+                    fill_start_beat: None,
+                },
+                sc_track::Phrase {
+                    start_beat: 65,
+                    end_beat: 193,
+                    kind: "chorus".into(),
+                    fill_start_beat: Some(185),
+                },
+            ],
+            mood: Some(sc_track::PhraseMood::High),
             waveform: Some(WaveformPreview {
                 heights: (0..400).map(|i| (i % 32) as u8).collect(),
                 whiteness: (0..400).map(|i| (i % 8) as u8).collect(),
@@ -401,6 +447,8 @@ mod tests {
         assert_eq!(d.cues[1].hot_cue, 1);
         assert_eq!(d.cues[2].loop_end_ms, Some(61_875));
         assert_eq!(d.waveform.unwrap().heights, want.waveform.unwrap().heights);
+        assert_eq!(d.phrases, want.phrases, "PSSI via analysis-tag request");
+        assert_eq!(d.mood, want.mood);
         // unknown track
         assert!(c.metadata(3, 999).is_err());
         // connection still usable after a not-found

@@ -27,6 +27,9 @@ sc-showkontrol = { workspace = true }
 sc-output = { workspace = true }
 sc-events = { workspace = true }
 sc-adapters = { workspace = true }
+sc-track = { workspace = true }
+sc-rekordbox = { workspace = true }
+sc-show = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 crossbeam-channel = { workspace = true }

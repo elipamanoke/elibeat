@@ -42,6 +42,12 @@ pub struct PlayerState {
     pub track_slot: u8,
     pub track_type: u8,
     pub beat_number: Option<u32>,
+    /// Best estimate of the current beat within the track (from 1): the
+    /// status beat number, advanced by one on every beat packet in between.
+    pub track_beat: Option<u32>,
+    /// Receive time of the beat packet that advanced `track_beat` (None if
+    /// it was last set from a status packet).
+    pub track_beat_at_ns: Option<MonoNs>,
     pub synced: Option<bool>,
     /// Receive time of the last status packet.
     pub last_status_ns: Option<MonoNs>,
@@ -70,6 +76,8 @@ impl PlayerState {
             track_slot: 0,
             track_type: 0,
             beat_number: None,
+            track_beat: None,
+            track_beat_at_ns: None,
             synced: None,
             last_status_ns: None,
             has_status: false,
@@ -166,6 +174,10 @@ impl DjLinkState {
         pl.beat_in_bar = b.beat_in_bar;
         pl.beats_received += 1;
         pl.last_beat_ns = Some(now);
+        if let Some(b) = pl.track_beat {
+            pl.track_beat = Some(b + 1);
+            pl.track_beat_at_ns = Some(now);
+        }
         if !pl.has_status && !pl.playing {
             pl.playing = true;
             pl.run_start_ns = Some(now);
@@ -213,6 +225,20 @@ impl DjLinkState {
         pl.on_air = Some(s.is_on_air());
         pl.synced = Some(s.is_synced());
         pl.beat_number = s.beat_number;
+        // A status packet sent just before a beat packet can arrive after it
+        // and report the previous beat: keep the estimate in that case.
+        let lagging = match (s.beat_number, pl.track_beat, pl.track_beat_at_ns) {
+            (Some(st), Some(est), Some(at)) => {
+                st + 1 == est && ((now - at) as f64) < 0.5 * pl.beat_period_ns()
+            }
+            _ => false,
+        };
+        if !lagging {
+            if pl.track_beat != s.beat_number {
+                pl.track_beat_at_ns = None;
+            }
+            pl.track_beat = s.beat_number;
+        }
         pl.last_status_ns = Some(now);
         if let Some(bpm) = s.bpm_raw {
             pl.track_bpm = bpm as f64 / 100.0;
@@ -402,5 +428,28 @@ mod tests {
             s.handle(5 * MS, None, &beat(2, 128.0, 1)).is_none(),
             "duplicate dropped"
         );
+    }
+
+    #[test]
+    fn track_beat_estimate_follows_beats_and_tolerates_lagging_status() {
+        use crate::packets::{build_status, parse};
+        let mut st = DjLinkState::new(MasterMode::Auto, 0.0);
+        let ms = 1_000_000i64;
+        let status = |b: u32| parse(&build_status(2, "CDJ", true, true, 9, 120.0, b, 1)).unwrap();
+        st.handle(0, None, &status(10));
+        assert_eq!(st.players[&2].track_beat, Some(10));
+        st.handle(500 * ms, None, &beat(2, 120.0, 3));
+        assert_eq!(st.players[&2].track_beat, Some(11));
+        assert_eq!(st.players[&2].track_beat_at_ns, Some(500 * ms));
+        // status sent before the beat arrives late: keep 11
+        st.handle(520 * ms, None, &status(10));
+        assert_eq!(st.players[&2].track_beat, Some(11));
+        // status agrees
+        st.handle(600 * ms, None, &status(11));
+        assert_eq!(st.players[&2].track_beat, Some(11));
+        // jump (hot cue) is taken over immediately
+        st.handle(700 * ms, None, &status(200));
+        assert_eq!(st.players[&2].track_beat, Some(200));
+        assert_eq!(st.players[&2].track_beat_at_ns, None);
     }
 }

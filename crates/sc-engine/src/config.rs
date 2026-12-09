@@ -113,6 +113,32 @@ pub struct EngineConfig {
     pub trigger_lookahead_ms: f64,
     /// Core loop period, µs.
     pub core_period_us: u64,
+    /// Track metadata from the players (dbserver) – needs DJ Link announce mode.
+    #[serde(default)]
+    pub metadata: MetadataSettings,
+    /// Imported rekordbox library (JSON written by SYNC CORE).
+    #[serde(default)]
+    pub library_path: Option<std::path::PathBuf>,
+    /// Track-bound show cues, phrase and track triggers.
+    #[serde(default)]
+    pub show: sc_show::Show,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MetadataSettings {
+    pub enabled: bool,
+    /// Port of the dbserver port query (12523 on real players).
+    pub query_port: u16,
+}
+
+impl Default for MetadataSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            query_port: sc_djlink::dbserver::PORT_QUERY_PORT,
+        }
+    }
 }
 
 impl Default for EngineConfig {
@@ -134,6 +160,9 @@ impl Default for EngineConfig {
             generators: GeneratorSettings::default(),
             trigger_lookahead_ms: 60.0,
             core_period_us: 1000,
+            metadata: MetadataSettings::default(),
+            library_path: None,
+            show: sc_show::Show::default(),
         }
     }
 }
@@ -170,6 +199,12 @@ impl EngineConfig {
                 if !ids.contains(&a.output()) {
                     anyhow::bail!("rule '{}' targets unknown output '{}'", r.id, a.output());
                 }
+            }
+        }
+        self.show.validate().map_err(|e| anyhow::anyhow!(e))?;
+        for o in self.show.outputs() {
+            if !ids.contains(&o.as_str()) {
+                anyhow::bail!("show targets unknown output '{o}'");
             }
         }
         let max_lat = self

@@ -24,6 +24,7 @@
 //! | beat grid `0x2204` → `0x4602` | blob at arg 3: 20-byte prefix, then 16-byte LE entries `u16 beat-in-bar, u16 tempo×100, u32 time ms, 8×ff` |
 //! | cue points `0x2104` → `0x4702` | first blob: 0x24-byte records `u16 order, u16 hot cue (0 = memory), u32, u32, u32 frame (150/s)`; second blob: LE `(u32 time ms, u32 loop ms)` pairs |
 //! | waveform preview `0x2004` → `0x4402` | request `[desc, 3, track id, 0, (omitted blob)]`; blob: 400 × (height, whiteness) + 100-byte tiny waveform |
+//! | analysis tag `0x2c04` → `0x4f02` | **unverified**: request `[desc, track id, tag fourcc, file extension]` with both four-character codes read as little-endian u32 (`"PSSI"` → `0x49535350`, `"EXT\0"` → `0x00545845`); reply blob at arg 3 = the raw tag as stored in the file. Message types confirmed by `prolink-proto`; the argument layout is from memory of the open-source literature and could not be cross-checked here |
 //!
 //! ## Requesting device number
 //!
@@ -63,6 +64,8 @@ pub mod kind {
     pub const GET_WAVEFORM_PREVIEW: u16 = 0x2004;
     pub const GET_CUE_POINTS: u16 = 0x2104;
     pub const GET_BEAT_GRID: u16 = 0x2204;
+    pub const GET_ANALYSIS_TAG: u16 = 0x2c04;
+    pub const ANALYSIS_TAG: u16 = 0x4f02;
     pub const RENDER_MENU: u16 = 0x3000;
     pub const SUCCESS: u16 = 0x4000;
     pub const MENU_HEADER: u16 = 0x4001;
@@ -491,7 +494,19 @@ impl DbClient {
 
     /// Port query, connect, preamble exchange, `INTRODUCE`.
     pub fn connect(ip: IpAddr, requesting_device: u8, timeout: Duration) -> Result<Self> {
-        let port = Self::query_port(ip, timeout).unwrap_or(DEFAULT_PORT);
+        Self::connect_via(ip, PORT_QUERY_PORT, requesting_device, timeout)
+    }
+
+    /// As [`DbClient::connect`] with a non-standard port-query port
+    /// (simulator / tests). Falls back to port 1051 if the query fails.
+    pub fn connect_via(
+        ip: IpAddr,
+        query_port: u16,
+        requesting_device: u8,
+        timeout: Duration,
+    ) -> Result<Self> {
+        let port =
+            Self::query_port_at(SocketAddr::new(ip, query_port), timeout).unwrap_or(DEFAULT_PORT);
         Self::connect_at(SocketAddr::new(ip, port), requesting_device, timeout)
     }
 
@@ -677,20 +692,65 @@ impl DbClient {
             .and_then(parse_waveform_preview))
     }
 
+    /// Raw analysis tag (e.g. `PSSI` from the `EXT` file). **Unverified
+    /// argument layout** – see the module table. `Ok(None)` if the player
+    /// has no such tag.
+    pub fn analysis_tag(
+        &mut self,
+        slot: u8,
+        track_id: u32,
+        tag: &[u8; 4],
+        ext: &[u8; 3],
+    ) -> Result<Option<Vec<u8>>> {
+        let d = descriptor(self.device, MENU_BINARY, slot, TRACK_TYPE_REKORDBOX);
+        let ext4 = [ext[0], ext[1], ext[2], 0];
+        let r = self.request(
+            kind::GET_ANALYSIS_TAG,
+            vec![
+                Field::U32(d),
+                Field::U32(track_id),
+                Field::U32(u32::from_le_bytes(*tag)),
+                Field::U32(u32::from_le_bytes(ext4)),
+            ],
+        )?;
+        Ok(r.blob(3)
+            .or_else(|| r.blobs().find(|b| !b.is_empty()))
+            .filter(|b| !b.is_empty())
+            .map(<[u8]>::to_vec))
+    }
+
+    /// Song-structure phrases via the analysis-tag request (best effort).
+    pub fn phrases(
+        &mut self,
+        slot: u8,
+        track_id: u32,
+    ) -> Result<Option<(sc_track::PhraseMood, Vec<sc_track::Phrase>)>> {
+        let Some(blob) = self.analysis_tag(slot, track_id, b"PSSI", b"EXT")? else {
+            return Ok(None);
+        };
+        Ok(sc_rekordbox::anlz::parse_blob(&blob)
+            .and_then(|d| Some((d.mood?, d.phrases)).filter(|(_, p)| !p.is_empty())))
+    }
+
     /// Everything the show engine needs about one loaded track. Metadata is
-    /// required; grid, cues and waveform are best effort.
+    /// required; grid, cues, waveform and phrases are best effort.
     pub fn track_data(&mut self, slot: u8, track_id: u32) -> Result<sc_track::TrackData> {
         let meta = self.metadata(slot, track_id)?;
         let grid = self.beat_grid(slot, track_id).ok().flatten();
         let cues = self.cue_points(slot, track_id).unwrap_or_default();
         let waveform = self.waveform_preview(slot, track_id).ok().flatten();
+        let (mood, phrases) = match self.phrases(slot, track_id) {
+            Ok(Some((m, p))) => (Some(m), p),
+            _ => (None, Vec::new()),
+        };
         Ok(sc_track::TrackData {
             meta,
             grid,
             cues,
             waveform,
+            phrases,
+            mood,
             source: "dbserver".into(),
-            ..Default::default()
         })
     }
 

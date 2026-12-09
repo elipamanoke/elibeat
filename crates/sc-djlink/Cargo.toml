@@ -10,6 +10,7 @@ rust-version.workspace = true
 sc-types = { workspace = true }
 sc-time = { workspace = true }
 sc-track = { workspace = true }
+sc-rekordbox = { workspace = true }
 serde = { workspace = true }
 socket2 = { workspace = true }
 crossbeam-channel = { workspace = true }

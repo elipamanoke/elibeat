@@ -5,6 +5,7 @@ use crate::config::{AudioSource, EngineConfig};
 use crate::logbuf::LogBuffer;
 use crate::midi_in::{MidiClockDecoder, MtcDecoder};
 use crate::status::*;
+use crate::tracks::{FetchRequest, Fetched, SharedLibrary, TrackKey, TrackService, enrich};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use parking_lot::Mutex;
 use sc_clock::TapTempo;
@@ -30,6 +31,7 @@ pub enum CoreMsg {
     Midi(MonoNs, Vec<u8>),
     #[cfg(feature = "tcnet")]
     Tcnet(sc_showkontrol::live::TcnetUpdate),
+    Track(Box<Fetched>),
 }
 
 /// User commands (UI, CLI, remote control).
@@ -62,12 +64,21 @@ pub enum Command {
     TestRule(String),
     ClockStop,
     ClockResume,
+    /// Replace the show (cues, phrase and track triggers).
+    SetShow(sc_show::Show),
+    /// The library changed (after an import): re-merge loaded tracks.
+    LibraryChanged,
+    /// Fetch the metadata of all loaded tracks again.
+    RefreshTracks,
 }
 
 struct Shared {
     snapshot: Mutex<ClockSnapshot>,
     status: Mutex<Option<EngineStatus>>,
     audio: Arc<Mutex<AudioView>>,
+    /// Track data currently loaded per player.
+    tracks: Mutex<std::collections::BTreeMap<u8, Arc<sc_track::TrackData>>>,
+    library: SharedLibrary,
 }
 
 pub struct Engine {
@@ -99,7 +110,25 @@ impl Engine {
             snapshot: Mutex::new(ClockSnapshot::idle(sc_time::now_ns())),
             status: Mutex::new(None),
             audio: Arc::new(Mutex::new(AudioView::default())),
+            tracks: Mutex::new(Default::default()),
+            library: Arc::new(parking_lot::RwLock::new(sc_rekordbox::Library::default())),
         });
+        if let Some(p) = &cfg.library_path {
+            if p.exists() {
+                match sc_rekordbox::Library::load(p) {
+                    Ok(l) => {
+                        log.info(
+                            "library",
+                            format!("{} tracks loaded from {}", l.len(), p.display()),
+                        );
+                        *shared.library.write() = l;
+                    }
+                    Err(e) => log.error("library", format!("{}: {e}", p.display())),
+                }
+            } else {
+                log.info("library", format!("{} does not exist yet", p.display()));
+            }
+        }
 
         // ---- audio analysis ----
         let (analysis_tx, analysis) = if !matches!(cfg.audio, AudioSource::Off) {
@@ -215,6 +244,22 @@ impl Engine {
             None
         };
 
+        // ---- track metadata (dbserver) ----
+        let track_service = if cfg.djlink.enabled && cfg.metadata.enabled {
+            if !cfg.djlink.announce {
+                log.warn(
+                    "tracks",
+                    "track metadata and show cues need DJ Link announce mode (status packets)",
+                );
+            }
+            let ctx = core_tx.clone();
+            Some(TrackService::start(cfg.metadata.query_port, move |f| {
+                ctx.send(CoreMsg::Track(Box::new(f))).is_ok()
+            }))
+        } else {
+            None
+        };
+
         // ---- outputs + core ----
         let outputs = OutputManager::new(&cfg.outputs);
         for o in &cfg.outputs {
@@ -224,6 +269,7 @@ impl Engine {
             );
         }
         let core_ctx = CoreCtx {
+            track_service,
             cfg: cfg.clone(),
             rx: core_rx,
             cmd: cmd_rx,
@@ -273,6 +319,72 @@ impl Engine {
         self.shared.status.lock().clone()
     }
 
+    /// Full data of the track loaded on `player` (beat grid, cues, phrases,
+    /// waveform), if known.
+    pub fn track(&self, player: u8) -> Option<Arc<sc_track::TrackData>> {
+        self.shared.tracks.lock().get(&player).cloned()
+    }
+
+    /// Import a rekordbox USB/SD export (medium root or export.pdb) into the
+    /// library, save it (if `library_path` is configured) and re-merge the
+    /// loaded tracks. Blocking file I/O: call from a UI worker thread.
+    pub fn import_library(
+        &self,
+        root: &std::path::Path,
+    ) -> anyhow::Result<sc_rekordbox::ImportReport> {
+        let (tracks, rep) = sc_rekordbox::import_export(root)?;
+        let (added, updated) = {
+            let mut lib = self.shared.library.write();
+            let r = lib.merge(tracks);
+            if let Some(p) = &self.cfg.library_path {
+                lib.save(p)?;
+            }
+            r
+        };
+        self.log.info(
+            "library",
+            format!(
+                "imported {}: {} tracks ({added} new, {updated} updated), {} with phrases, {} without analysis files",
+                rep.export.display(),
+                rep.tracks,
+                rep.with_phrases,
+                rep.missing_analysis
+            ),
+        );
+        for w in rep.warnings.iter().take(20) {
+            self.log.warn("library", w.clone());
+        }
+        self.command(Command::LibraryChanged);
+        Ok(rep)
+    }
+
+    /// Search the library (title/artist substring) – for the show editor.
+    pub fn library_search(&self, q: &str, limit: usize) -> Vec<sc_track::TrackMeta> {
+        let q = q.to_lowercase();
+        self.shared
+            .library
+            .read()
+            .tracks
+            .iter()
+            .filter(|t| {
+                q.is_empty()
+                    || t.meta.title.to_lowercase().contains(&q)
+                    || t.meta.artist.to_lowercase().contains(&q)
+            })
+            .take(limit)
+            .map(|t| t.meta.clone())
+            .collect()
+    }
+
+    /// Library entry by signature (for editing cues of a track that is not loaded).
+    pub fn library_track(&self, signature: &str) -> Option<sc_track::TrackData> {
+        self.shared
+            .library
+            .read()
+            .find_signature(signature)
+            .cloned()
+    }
+
     pub fn shutdown(mut self) {
         self.stop();
     }
@@ -301,6 +413,7 @@ impl Drop for Engine {
 }
 
 struct CoreCtx {
+    track_service: Option<TrackService>,
     cfg: EngineConfig,
     rx: Receiver<CoreMsg>,
     cmd: Receiver<Command>,
@@ -314,6 +427,7 @@ struct CoreCtx {
 
 fn core_loop(ctx: CoreCtx) {
     let CoreCtx {
+        track_service,
         mut cfg,
         rx,
         cmd,
@@ -366,6 +480,14 @@ fn core_loop(ctx: CoreCtx) {
         ..Default::default()
     };
 
+    let mut show = sc_show::ShowEngine::new(cfg.show.clone());
+    let mut show_fired: Vec<sc_show::ShowFired> = Vec::new();
+    let mut show_log: std::collections::VecDeque<sc_show::ShowFired> =
+        std::collections::VecDeque::with_capacity(100);
+    let mut show_total: u64 = 0;
+    let mut slots: std::collections::BTreeMap<u8, PlayerSlot> = Default::default();
+    let mut tracks_dirty = false;
+
     let mut tap = TapTempo::default();
     let mut musical: Vec<MusicalEvent> = Vec::with_capacity(32);
     let mut timed: Vec<TimedEvent> = Vec::with_capacity(32);
@@ -400,6 +522,46 @@ fn core_loop(ctx: CoreCtx) {
         // ---------- commands ----------
         loop {
             match cmd.try_recv() {
+                Ok(Command::SetShow(sh)) => {
+                    if let Err(e) = sh.validate() {
+                        log.error("show", e);
+                        continue;
+                    }
+                    let snap = sync.snapshot(now);
+                    show.set_show(sh.clone(), &snap, now, &mut sched);
+                    for p in slots.values_mut() {
+                        p.last_input = None;
+                    }
+                    log.info(
+                        "show",
+                        format!(
+                            "show loaded: {} cues, {} phrase triggers, {} track triggers",
+                            sh.cues.len(),
+                            sh.phrase_triggers.len(),
+                            sh.track_triggers.len()
+                        ),
+                    );
+                    cfg.show = sh;
+                }
+                Ok(Command::LibraryChanged) => {
+                    let lib = shared.library.read();
+                    for p in slots.values_mut() {
+                        if let Some(raw) = &p.raw {
+                            p.data = Some(Arc::new(enrich(raw.clone(), &lib)));
+                            p.last_input = None;
+                        }
+                    }
+                    tracks_dirty = true;
+                }
+                Ok(Command::RefreshTracks) => {
+                    for p in slots.values_mut() {
+                        if p.key.is_some() {
+                            p.state = "loading";
+                            p.last_req_ns = 0;
+                            p.attempts = 0;
+                        }
+                    }
+                }
                 Ok(c) => handle_command(
                     c,
                     now,
@@ -448,6 +610,43 @@ fn core_loop(ctx: CoreCtx) {
                         midi_view.timecode = Some(tc);
                     }
                 }
+                CoreMsg::Track(f) => {
+                    for (dev, p) in slots.iter_mut() {
+                        if p.key != Some(f.key) {
+                            continue;
+                        }
+                        match &f.result {
+                            Ok(d) => {
+                                let merged = enrich(d.clone(), &shared.library.read());
+                                log.info(
+                                    "tracks",
+                                    format!(
+                                        "player {dev}: {} — {} ({} beats, {} cues, {} phrases, {}; {:.0} ms)",
+                                        merged.meta.artist,
+                                        merged.meta.title,
+                                        merged.grid.as_ref().map_or(0, |g| g.len()),
+                                        merged.cues.len(),
+                                        merged.phrases.len(),
+                                        merged.source,
+                                        f.elapsed_ms
+                                    ),
+                                );
+                                p.raw = Some(d.clone());
+                                p.data = Some(Arc::new(merged));
+                                p.state = "ok";
+                                p.error = None;
+                            }
+                            Err(e) => {
+                                if p.error.as_deref() != Some(e.as_str()) {
+                                    log.warn("tracks", format!("player {dev}: {e}"));
+                                }
+                                p.state = "error";
+                                p.error = Some(e.clone());
+                            }
+                        }
+                        tracks_dirty = true;
+                    }
+                }
                 #[cfg(feature = "tcnet")]
                 CoreMsg::Tcnet(u) => match u {
                     sc_showkontrol::live::TcnetUpdate::Observation(o) => feed(o, &mut sync),
@@ -481,6 +680,103 @@ fn core_loop(ctx: CoreCtx) {
 
         // ---------- triggers & generators ----------
         triggers.tick(&snap, &musical, now, &mut sched);
+
+        // ---------- loaded tracks + show ----------
+        let present: Vec<u8> = dj.players.keys().copied().collect();
+        slots.retain(|dev, _| {
+            let keep = dj.players.get(dev).is_some_and(|p| p.has_status);
+            if !keep {
+                show.remove_player(*dev, &snap, now, &mut sched);
+                tracks_dirty = true;
+            }
+            keep
+        });
+        for (&dev, pl) in &dj.players {
+            if !pl.has_status {
+                continue;
+            }
+            let key = pl
+                .track_id
+                .filter(|_| pl.track_type == 1)
+                .map(|id| TrackKey {
+                    source_player: pl.track_device,
+                    slot: pl.track_slot,
+                    id,
+                });
+            let slot = slots.entry(dev).or_default();
+            if slot.key != key {
+                *slot = PlayerSlot {
+                    key,
+                    state: if key.is_some() { "loading" } else { "none" },
+                    ..Default::default()
+                };
+                tracks_dirty = true;
+            }
+            if let (Some(k), Some(svc)) = (key, track_service.as_ref()) {
+                let retry_ns = 5_000_000_000 * (1 << slot.attempts.min(4));
+                let due = slot.last_req_ns == 0 || now - slot.last_req_ns > retry_ns;
+                if slot.data.is_none() && slot.attempts < 6 && due {
+                    match dj.players.get(&k.source_player).and_then(|p| p.ip) {
+                        Some(ip) => {
+                            svc.request(FetchRequest {
+                                key: k,
+                                ip,
+                                present: present.clone(),
+                            });
+                            slot.last_req_ns = now;
+                            slot.attempts += 1;
+                        }
+                        None if slot.state != "error" => {
+                            slot.state = "error";
+                            slot.error = Some(format!(
+                                "media owner (device {}) not on the network",
+                                k.source_player
+                            ));
+                        }
+                        None => {}
+                    }
+                }
+            }
+            let input = sc_show::PlayerInput {
+                player: dev,
+                track: slot.data.clone(),
+                beat: pl.track_beat,
+                beat_at_ns: pl.track_beat_at_ns,
+                playing: pl.playing,
+                on_air: pl.on_air.unwrap_or(false),
+                master: dj.master == Some(dev),
+                bpm: pl.effective_bpm,
+            };
+            let fp = (
+                slot.data.as_ref().map(|d| Arc::as_ptr(d) as usize),
+                input.beat,
+                input.playing,
+                input.on_air,
+                input.master,
+            );
+            if slot.last_input != Some(fp) {
+                slot.last_input = Some(fp);
+                show.update(&input, &snap, now, &mut sched);
+            }
+        }
+        if tracks_dirty {
+            tracks_dirty = false;
+            let mut t = shared.tracks.lock();
+            t.clear();
+            for (&dev, p) in &slots {
+                if let Some(d) = &p.data {
+                    t.insert(dev, d.clone());
+                }
+            }
+        }
+        show.drain_fired(&mut show_fired);
+        for f in show_fired.drain(..) {
+            show_total += 1;
+            if show_log.len() >= 100 {
+                show_log.pop_front();
+            }
+            show_log.push_back(f);
+        }
         if let Some(g) = midi_gen.as_mut() {
             g.tick(&snap, now, &mut sched);
         }
@@ -546,10 +842,92 @@ fn core_loop(ctx: CoreCtx) {
                 triggers_fired: triggers.log.total,
                 metrics: metrics.clone(),
                 log_seq: log.last_seq(),
+                players: player_views(&dj, &slots, &show),
+                show: ShowStatus {
+                    cues: cfg.show.cues.len(),
+                    phrase_triggers: cfg.show.phrase_triggers.len(),
+                    track_triggers: cfg.show.track_triggers.len(),
+                    fired_total: show_total,
+                    recent: show_log.iter().rev().take(50).cloned().collect(),
+                    library_tracks: shared.library.read().len(),
+                    library_path: cfg.library_path.as_ref().map(|p| p.display().to_string()),
+                },
             };
             *shared.status.lock() = Some(st);
         }
     }
+}
+
+/// (track data pointer, beat, playing, on air, master)
+type InputFingerprint = (Option<usize>, Option<u32>, bool, bool, bool);
+
+/// Per-player bookkeeping of the loaded track.
+#[derive(Default)]
+struct PlayerSlot {
+    key: Option<TrackKey>,
+    /// As fetched from the player (before library merge).
+    raw: Option<sc_track::TrackData>,
+    data: Option<Arc<sc_track::TrackData>>,
+    state: &'static str,
+    error: Option<String>,
+    last_req_ns: MonoNs,
+    attempts: u32,
+    last_input: Option<InputFingerprint>,
+}
+
+fn player_views(
+    dj: &DjLinkState,
+    slots: &std::collections::BTreeMap<u8, PlayerSlot>,
+    show: &sc_show::ShowEngine,
+) -> Vec<PlayerTrackView> {
+    let views = show.views();
+    dj.players
+        .values()
+        .map(|pl| {
+            let slot = slots.get(&pl.device);
+            let d = slot.and_then(|s| s.data.as_deref());
+            let beat = pl.track_beat;
+            let grid = d.and_then(|d| d.grid.as_ref());
+            PlayerTrackView {
+                player: pl.device,
+                name: pl.name.clone(),
+                playing: pl.playing,
+                master: dj.master == Some(pl.device),
+                on_air: pl.on_air,
+                bpm: pl.effective_bpm,
+                pitch: pl.pitch,
+                source_player: pl.track_device,
+                slot: pl.track_slot,
+                track_id: pl.track_id,
+                metadata: if !pl.has_status {
+                    "no_status"
+                } else {
+                    slot.map_or("none", |s| s.state)
+                },
+                error: slot.and_then(|s| s.error.clone()),
+                title: d.map(|d| d.meta.title.clone()).unwrap_or_default(),
+                artist: d.map(|d| d.meta.artist.clone()).unwrap_or_default(),
+                key: d.map(|d| d.meta.key.clone()).unwrap_or_default(),
+                duration_s: d.map_or(0, |d| d.meta.duration_s),
+                tempo: d.map_or(0.0, |d| d.meta.tempo),
+                signature: d.map(|d| d.meta.signature()),
+                data_source: d.map(|d| d.source.clone()).unwrap_or_default(),
+                track_beat: beat,
+                bar: beat.and_then(|b| grid?.bar_of(b)),
+                position_ms: beat.and_then(|b| grid?.time_ms(b)),
+                phrase: beat.and_then(|b| Some(d?.phrase_at(b)?.kind.clone())),
+                active_cues: views
+                    .iter()
+                    .find(|v| v.player == pl.device)
+                    .map(|v| v.active_cues.clone())
+                    .unwrap_or_default(),
+                cues: d.map_or(0, |d| d.cues.len()),
+                phrases: d.map_or(0, |d| d.phrases.len()),
+                has_grid: grid.is_some(),
+                has_waveform: d.is_some_and(|d| d.waveform.is_some()),
+            }
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -655,5 +1033,7 @@ fn handle_command(
         }
         Command::ClockStop => sync.clock_mut().stop(now),
         Command::ClockResume => sync.clock_mut().resume(now),
+        // handled in the core loop
+        Command::SetShow(_) | Command::LibraryChanged | Command::RefreshTracks => {}
     }
 }

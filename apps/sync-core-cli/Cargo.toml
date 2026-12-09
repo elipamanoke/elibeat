@@ -29,6 +29,8 @@ sc-output = { workspace = true }
 sc-events = { workspace = true }
 sc-adapters = { workspace = true }
 sc-engine = { workspace = true }
+sc-track = { workspace = true }
+sc-rekordbox = { workspace = true }
 clap = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }

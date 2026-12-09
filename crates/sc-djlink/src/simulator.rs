@@ -65,8 +65,9 @@ impl Simulator {
                                 p.master,
                                 p.track_id,
                                 p.bpm,
-                                b,
-                                (b % 4) as u8 + 1,
+                                // beats played so far = current beat number (from 1)
+                                b.max(1),
+                                ((b.max(1) - 1) % 4) as u8 + 1,
                             );
                             let _ = sock.send_to(&pkt, sd);
                         }

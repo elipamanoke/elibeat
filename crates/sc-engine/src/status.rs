@@ -72,4 +72,53 @@ pub struct EngineStatus {
     pub triggers_fired: u64,
     pub metrics: CoreMetrics,
     pub log_seq: u64,
+    /// Loaded track, position and show state per player.
+    pub players: Vec<PlayerTrackView>,
+    pub show: ShowStatus,
+}
+
+/// What a player has loaded and where it is (BLT-style player window).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct PlayerTrackView {
+    pub player: u8,
+    pub name: String,
+    pub playing: bool,
+    pub master: bool,
+    pub on_air: Option<bool>,
+    pub bpm: f64,
+    pub pitch: f64,
+    pub source_player: u8,
+    pub slot: u8,
+    pub track_id: Option<u32>,
+    /// "none", "loading", "ok", "error", "no_status" (passive mode).
+    pub metadata: &'static str,
+    pub error: Option<String>,
+    pub title: String,
+    pub artist: String,
+    pub key: String,
+    pub duration_s: u32,
+    pub tempo: f64,
+    pub signature: Option<String>,
+    pub data_source: String,
+    pub track_beat: Option<u32>,
+    pub bar: Option<u32>,
+    /// Track time of the current beat (ms), from the beat grid.
+    pub position_ms: Option<u32>,
+    pub phrase: Option<String>,
+    pub active_cues: Vec<String>,
+    pub cues: usize,
+    pub phrases: usize,
+    pub has_grid: bool,
+    pub has_waveform: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ShowStatus {
+    pub cues: usize,
+    pub phrase_triggers: usize,
+    pub track_triggers: usize,
+    pub fired_total: u64,
+    pub recent: Vec<sc_show::ShowFired>,
+    pub library_tracks: usize,
+    pub library_path: Option<String>,
 }

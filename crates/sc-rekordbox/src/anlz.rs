@@ -160,6 +160,44 @@ pub fn parse(data: &[u8]) -> Result<AnlzData, AnlzError> {
     Ok(d)
 }
 
+/// Parse a blob that is either a whole ANLZ file or a single raw tag
+/// (fourcc, header length, total length, …) as a player's dbserver returns
+/// it for an analysis-tag request.
+pub fn parse_blob(blob: &[u8]) -> Option<AnlzData> {
+    if blob.starts_with(b"PMAI") {
+        return parse(blob).ok();
+    }
+    if blob.len() < 12 {
+        return None;
+    }
+    let mut file = b"PMAI".to_vec();
+    file.extend_from_slice(&12u32.to_be_bytes());
+    file.extend_from_slice(&(12 + blob.len() as u32).to_be_bytes());
+    file.extend_from_slice(blob);
+    parse(&file).ok()
+}
+
+/// rekordbox phrase-kind code for a normalised kind name (inverse of the
+/// parser's table).
+pub fn phrase_code(mood: PhraseMood, kind: &str) -> u16 {
+    match (mood, kind) {
+        (_, "intro") => 1,
+        (PhraseMood::High, "up") => 2,
+        (PhraseMood::High, "down") => 3,
+        (PhraseMood::High, "chorus") => 5,
+        (PhraseMood::High, "outro") => 6,
+        (PhraseMood::Mid, k) if k.starts_with("verse") => {
+            1 + k[5..].parse::<u16>().unwrap_or(1).clamp(1, 6)
+        }
+        (PhraseMood::Low, "verse1") => 2,
+        (PhraseMood::Low, "verse2") => 5,
+        (_, "bridge") => 8,
+        (_, "chorus") => 9,
+        (_, "outro") => 10,
+        _ => 0,
+    }
+}
+
 fn utf16be(b: &[u8]) -> String {
     let mut u: Vec<u16> = b
         .chunks_exact(2)
@@ -518,6 +556,11 @@ pub mod build {
             tag(&mut self.tags, b"PSSI", 32, &b);
             self
         }
+        /// The raw tags only (no PMAI header) – what a dbserver
+        /// analysis-tag reply carries.
+        pub fn raw_tags(self) -> Vec<u8> {
+            self.tags
+        }
         pub fn finish(self) -> Vec<u8> {
             let mut out = b"PMAI".to_vec();
             out.extend_from_slice(&28u32.to_be_bytes());
@@ -591,6 +634,22 @@ mod tests {
             assert_eq!(d.phrases[1].fill_start_beat, Some(61));
             assert_eq!(d.phrases[4].end_beat, 257);
         }
+    }
+
+    #[test]
+    fn single_tag_blob_and_codes() {
+        let raw = Builder::new()
+            .pssi(
+                3,
+                100,
+                &[(1, 1, 0), (17, phrase_code(PhraseMood::Low, "verse2"), 0)],
+                true,
+            )
+            .raw_tags();
+        let d = parse_blob(&raw).unwrap();
+        assert_eq!(d.phrases[1].kind, "verse2");
+        assert_eq!(phrase_code(PhraseMood::Mid, "verse3"), 4);
+        assert!(parse_blob(b"short").is_none());
     }
 
     #[test]

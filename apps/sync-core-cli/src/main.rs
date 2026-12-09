@@ -6,7 +6,7 @@ use sc_dsp::{AnalysisEventKind, Analyzer, AnalyzerConfig};
 use sc_engine::{AudioSource, Command, Engine, EngineConfig};
 use sc_testgen::eval::{DEFAULT_TOLERANCE_S, f_measure, parse_annotation, phase_stats, window};
 use std::io::{BufRead, Write};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,27 @@ use std::time::{Duration, Instant};
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum RbCmd {
+    /// Show what SYNC CORE reads from a medium (folder that contains PIONEER/).
+    Inspect {
+        root: PathBuf,
+        /// Details (cues, phrases) for this rekordbox track id.
+        #[arg(long)]
+        track: Option<u32>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import a medium into a library file (merged by track signature).
+    Import {
+        root: PathBuf,
+        #[arg(short, long, default_value = "library.json")]
+        library: PathBuf,
+    },
+    /// Dump one ANLZ file (.DAT / .EXT).
+    Anlz { file: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -88,6 +109,30 @@ enum Cmd {
         target: Ipv4Addr,
         #[arg(long, default_value_t = 30.0)]
         duration: f64,
+        /// Also simulate the players' dbserver (track metadata, beat grid,
+        /// cues) on 127.0.0.1, port query on 12523.
+        #[arg(long)]
+        serve_metadata: bool,
+    },
+    /// rekordbox export tools: inspect / import a USB stick, dump ANLZ files.
+    Rekordbox {
+        #[command(subcommand)]
+        cmd: RbCmd,
+    },
+    /// Ask a player's dbserver for the metadata of a track (diagnostics).
+    DbQuery {
+        /// IP address of the player that has the media.
+        ip: IpAddr,
+        /// rekordbox track id (from the player's status).
+        track: u32,
+        /// Slot: 2 = SD, 3 = USB.
+        #[arg(long, default_value_t = 3)]
+        slot: u8,
+        /// Device number to use in requests (1–4, not used by a real player).
+        #[arg(long, default_value_t = 4)]
+        device: u8,
+        #[arg(long)]
+        json: bool,
     },
     /// Print received Pro DJ Link packets and player state.
     DjlinkMonitor {
@@ -129,7 +174,16 @@ fn main() -> Result<()> {
             players,
             target,
             duration,
-        } => djlink_sim(bpm, players, target, duration),
+            serve_metadata,
+        } => djlink_sim(bpm, players, target, duration, serve_metadata),
+        Cmd::Rekordbox { cmd } => rekordbox(cmd),
+        Cmd::DbQuery {
+            ip,
+            track,
+            slot,
+            device,
+            json,
+        } => db_query(ip, track, slot, device, json),
         Cmd::DjlinkMonitor { duration } => djlink_monitor(duration),
         Cmd::Bench => bench(),
     }
@@ -429,8 +483,81 @@ fn gen_test_audio(out: PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn djlink_sim(bpm: f64, players: u8, target: Ipv4Addr, duration: f64) -> Result<()> {
+/// A simulated track with beat grid, cues and phrases (for `djlink-sim`).
+fn sim_track(id: u32, bpm: f64) -> sc_track::TrackData {
+    use sc_track::*;
+    let period = 60_000.0 / bpm;
+    let beats = 1024u32;
+    let kinds = [
+        "intro", "up", "down", "up", "chorus", "down", "chorus", "outro",
+    ];
+    TrackData {
+        meta: TrackMeta {
+            rekordbox_id: id,
+            title: format!("Simulated Track {id}"),
+            artist: "SYNC CORE Simulator".into(),
+            genre: "Techno".into(),
+            key: "8A".into(),
+            duration_s: (beats as f64 * period / 1000.0) as u32,
+            tempo: bpm,
+            ..Default::default()
+        },
+        grid: Some(BeatGrid::new(
+            (0..beats)
+                .map(|i| GridBeat {
+                    beat_in_bar: (i % 4 + 1) as u8,
+                    tempo_x100: (bpm * 100.0).round() as u16,
+                    time_ms: (i as f64 * period) as u32,
+                })
+                .collect(),
+        )),
+        cues: vec![Cue {
+            kind: CueKind::Hot,
+            hot_cue: 1,
+            time_ms: (64.0 * period) as u32,
+            loop_end_ms: None,
+            comment: "Drop".into(),
+            color: None,
+        }],
+        phrases: kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| Phrase {
+                start_beat: 1 + i as u32 * 128,
+                end_beat: 1 + (i as u32 + 1) * 128,
+                kind: k.to_string(),
+                fill_start_beat: Some((i as u32 + 1) * 128 - 7),
+            })
+            .collect(),
+        mood: Some(PhraseMood::High),
+        waveform: Some(WaveformPreview {
+            heights: (0..400).map(|i| ((i * 7) % 24 + 6) as u8).collect(),
+            whiteness: vec![3; 400],
+        }),
+        source: "simulator".into(),
+    }
+}
+
+fn djlink_sim(bpm: f64, players: u8, target: Ipv4Addr, duration: f64, serve: bool) -> Result<()> {
     use sc_djlink::simulator::{SimPlayer, Simulator};
+    let _db = if serve {
+        let tracks = (1..=players.max(1))
+            .map(|d| (100 + d as u32, sim_track(100 + d as u32, bpm)))
+            .collect();
+        let db = sc_djlink::dbserver_mock::MockDbServer::start_on(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            sc_djlink::dbserver::PORT_QUERY_PORT,
+            1,
+            tracks,
+        )?;
+        println!(
+            "simulated dbserver: port query {}, dbserver {} (phrases are not served by a player; import a library for them)",
+            db.port_query_addr, db.db_addr
+        );
+        Some(db)
+    } else {
+        None
+    };
     let ps = (1..=players.max(1))
         .map(|d| SimPlayer {
             device: d,
@@ -449,6 +576,165 @@ fn djlink_sim(bpm: f64, players: u8, target: Ipv4Addr, duration: f64) -> Result<
     println!("simulating {players} player(s) at {bpm} BPM → {target} for {duration} s");
     std::thread::sleep(Duration::from_secs_f64(duration));
     println!("{} packets sent", sim.stop());
+    Ok(())
+}
+
+fn rekordbox(cmd: RbCmd) -> Result<()> {
+    match cmd {
+        RbCmd::Inspect { root, track, json } => {
+            let (tracks, rep) = sc_rekordbox::import_export(&root)?;
+            if json {
+                match track {
+                    Some(id) => println!(
+                        "{}",
+                        serde_json::to_string_pretty(
+                            &tracks.iter().find(|t| t.meta.rekordbox_id == id)
+                        )?
+                    ),
+                    None => println!("{}", serde_json::to_string_pretty(&rep)?),
+                }
+                return Ok(());
+            }
+            println!("export: {}", rep.export.display());
+            println!(
+                "{} tracks, {} with beat grid, {} with cues, {} with phrases, {} without analysis files",
+                rep.tracks, rep.with_grid, rep.with_cues, rep.with_phrases, rep.missing_analysis
+            );
+            for w in &rep.warnings {
+                println!("warning: {w}");
+            }
+            for t in &tracks {
+                if track.is_some_and(|id| id != t.meta.rekordbox_id) {
+                    continue;
+                }
+                println!(
+                    "{:>6}  {} — {}  [{} {:.2} BPM {}:{:02}]  grid {}  cues {}  phrases {}",
+                    t.meta.rekordbox_id,
+                    t.meta.artist,
+                    t.meta.title,
+                    t.meta.key,
+                    t.meta.tempo,
+                    t.meta.duration_s / 60,
+                    t.meta.duration_s % 60,
+                    t.grid.as_ref().map_or(0, |g| g.len()),
+                    t.cues.len(),
+                    t.phrases.len()
+                );
+                if track.is_some() {
+                    for c in &t.cues {
+                        let beat = t.grid.as_ref().and_then(|g| g.beat_at_ms(c.time_ms as f64));
+                        println!(
+                            "        cue {} {:?} at {} ms (beat {:?}) {}",
+                            c.label(),
+                            c.kind,
+                            c.time_ms,
+                            beat,
+                            c.comment
+                        );
+                    }
+                    for p in &t.phrases {
+                        println!(
+                            "        phrase {:<8} beats {}..{} fill {:?}",
+                            p.kind, p.start_beat, p.end_beat, p.fill_start_beat
+                        );
+                    }
+                    println!("        signature: {}", t.meta.signature());
+                }
+            }
+        }
+        RbCmd::Import { root, library } => {
+            let mut lib = if library.exists() {
+                sc_rekordbox::Library::load(&library)?
+            } else {
+                sc_rekordbox::Library::default()
+            };
+            let (tracks, rep) = sc_rekordbox::import_export(&root)?;
+            let (a, u) = lib.merge(tracks);
+            lib.save(&library)?;
+            println!(
+                "{}: {} tracks ({a} new, {u} updated, {} with phrases) → {} ({} tracks)",
+                rep.export.display(),
+                rep.tracks,
+                rep.with_phrases,
+                library.display(),
+                lib.len()
+            );
+        }
+        RbCmd::Anlz { file } => {
+            let b = std::fs::read(&file)?;
+            for t in sc_rekordbox::anlz::tags(&b)? {
+                println!(
+                    "{}  header {}  body {} bytes",
+                    t.name(),
+                    t.header_len,
+                    t.body.len()
+                );
+            }
+            let d = sc_rekordbox::anlz::parse(&b)?;
+            println!("path: {:?}", d.path);
+            println!(
+                "beat grid: {} beats",
+                d.grid.as_ref().map_or(0, |g| g.len())
+            );
+            if let Some(g) = &d.grid {
+                for b in g.beats.iter().take(8) {
+                    println!(
+                        "    beat {} at {} ms, {:.2} BPM",
+                        b.beat_in_bar,
+                        b.time_ms,
+                        b.tempo_x100 as f64 / 100.0
+                    );
+                }
+            }
+            for c in d.cues() {
+                println!(
+                    "cue {} {:?} {} ms {:?} {:?} {}",
+                    c.label(),
+                    c.kind,
+                    c.time_ms,
+                    c.loop_end_ms,
+                    c.color,
+                    c.comment
+                );
+            }
+            println!("phrases (mood {:?}, masked {}):", d.mood, d.phrases_masked);
+            for p in &d.phrases {
+                println!(
+                    "    {:<8} {}..{} fill {:?}",
+                    p.kind, p.start_beat, p.end_beat, p.fill_start_beat
+                );
+            }
+            println!(
+                "waveform preview: {} columns",
+                d.waveform.as_ref().map_or(0, |w| w.heights.len())
+            );
+        }
+    }
+    Ok(())
+}
+
+fn db_query(ip: IpAddr, track: u32, slot: u8, device: u8, json: bool) -> Result<()> {
+    let mut c = sc_djlink::dbserver::DbClient::connect(ip, device, Duration::from_secs(3))?;
+    println!("connected, server is device {}", c.server_device);
+    let t0 = Instant::now();
+    let d = c.track_data(slot, track)?;
+    let ms = t0.elapsed().as_secs_f64() * 1e3;
+    c.disconnect();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&d)?);
+    } else {
+        println!(
+            "{} — {}  [{} {:.2} BPM {} s]  grid {} beats, {} cues, waveform {}  ({ms:.0} ms)",
+            d.meta.artist,
+            d.meta.title,
+            d.meta.key,
+            d.meta.tempo,
+            d.meta.duration_s,
+            d.grid.as_ref().map_or(0, |g| g.len()),
+            d.cues.len(),
+            d.waveform.is_some()
+        );
+    }
     Ok(())
 }
 

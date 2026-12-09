@@ -9,7 +9,8 @@
 //! | `sc-djlink-*` | UDP receive, timestamp on arrival | – |
 //! | `sc-tcnet` (feature) | TCNet layer polling | – |
 //! | MIDI input callback (midir) | timestamp + forward raw bytes | no blocking |
-//! | `sc-core` | 1 kHz: arbitration, master clock, triggers, generators, watchdog | no blocking I/O |
+//! | `sc-tracks` | dbserver metadata fetches (TCP) + library merge | never blocks the core |
+//! | `sc-core` | 1 kHz: arbitration, master clock, triggers, show engine, generators, watchdog | no blocking I/O |
 //! | `sc-out-*` | one per output: time-ordered send queue | – |
 //!
 //! The UI (Tauri or CLI) talks to the engine only through [`Engine::command`]
@@ -22,6 +23,7 @@ pub mod engine;
 pub mod logbuf;
 pub mod midi_in;
 pub mod status;
+pub mod tracks;
 
 pub use config::*;
 pub use engine::{Command, Engine};
