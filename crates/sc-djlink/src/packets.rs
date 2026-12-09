@@ -2,7 +2,9 @@
 //!
 //! Offsets: **V** = verified against the MIT-licensed `prodjlink-rs` 0.2
 //! implementation; **U** = from community protocol documentation, not
-//! independently cross-checked here. Only V fields drive the master clock.
+//! independently cross-checked here. **V²** = cross-checked against the
+//! capture-derived documentation of `prolink-proto` 0.5 (GPL, used as a fact
+//! reference only). Only V/V² fields drive the master clock.
 //!
 //! | Packet | Field                 | Offset     | Encoding                         | |
 //! |--------|-----------------------|------------|----------------------------------|---|
@@ -22,11 +24,13 @@
 //! | 0x0a   | device number         | 0x21       | u8                               | V |
 //! | 0x0a   | track source player   | 0x28       | u8                               | V |
 //! | 0x0a   | track source slot     | 0x29       | u8                               | V |
+//! | 0x0a   | track type            | 0x2a       | u8 (1 rekordbox, 2 file, 5 CD, 6 stream) | V² |
 //! | 0x0a   | rekordbox track id    | 0x2c–0x2f  | u32 BE                           | V |
 //! | 0x0a   | play state P1         | 0x7b       | u8 (3 = playing, 5 = paused …)   | V |
 //! | 0x0a   | flags F               | 0x89       | 0x40 play, 0x20 master, 0x08 on-air, 0x10 sync (U) | V |
+//! | 0x0a   | pitch                 | 0x8c–0x8f  | u32 BE, 0x100000 = ±0 %          | V² |
 //! | 0x0a   | track BPM             | 0x92–0x93  | u16 BE, BPM × 100                | V |
-//! | 0x0a   | beat number           | 0xa0–0xa3  | u32 BE                           | U |
+//! | 0x0a   | beat number           | 0xa0–0xa3  | u32 BE, from 1; 0xffffffff = none | V² |
 //! | 0x0a   | beat within bar       | 0xa6       | u8, 1–4                          | V |
 
 use std::net::Ipv4Addr;
@@ -83,8 +87,12 @@ pub struct CdjStatus {
     pub device: u8,
     pub track_device: u8,
     pub track_slot: u8,
+    /// 1 rekordbox, 2 unanalysed, 5 CD audio, 6 streaming (V, prolink-proto).
+    pub track_type: u8,
     pub track_id: u32,
     pub play_state: u8,
+    /// Pitch multiplier raw, 0x100000 = ±0 % (V, prolink-proto: 0x8c).
+    pub pitch_raw: Option<u32>,
     pub flags: u8,
     pub bpm_raw: Option<u16>,
     pub beat_number: Option<u32>,
@@ -92,6 +100,13 @@ pub struct CdjStatus {
 }
 
 impl CdjStatus {
+    pub fn pitch(&self) -> Option<f64> {
+        self.pitch_raw.map(|p| p as f64 / PITCH_NORMAL as f64)
+    }
+    /// A rekordbox-analysed track is loaded (metadata available via dbserver).
+    pub fn has_rekordbox_track(&self) -> bool {
+        self.track_id != 0 && self.track_type == 1
+    }
     pub fn is_playing(&self) -> bool {
         self.flags & 0x40 != 0
     }
@@ -167,8 +182,10 @@ pub fn parse(b: &[u8]) -> Option<Packet> {
             device: b[0x21],
             track_device: b[0x28],
             track_slot: b[0x29],
+            track_type: b[0x2a],
             track_id: be32(b, 0x2c),
             play_state: b[0x7b],
+            pitch_raw: (b.len() >= 0x90).then(|| be32(b, 0x8c)).filter(|&v| v != 0),
             flags: b[0x89],
             bpm_raw: (b.len() > 0x93)
                 .then(|| be16(b, 0x92))
@@ -249,9 +266,11 @@ pub fn build_status(
     b[0x22..0x24].copy_from_slice(&0x00d4u16.to_be_bytes());
     b[0x28] = device;
     b[0x29] = 3; // USB
+    b[0x2a] = 1; // rekordbox track
     b[0x2c..0x30].copy_from_slice(&track_id.to_be_bytes());
     b[0x7b] = if playing { 3 } else { 5 };
     b[0x89] = (if playing { 0x40 } else { 0 }) | (if master { 0x20 } else { 0 }) | 0x08;
+    b[0x8c..0x90].copy_from_slice(&PITCH_NORMAL.to_be_bytes());
     b[0x92..0x94].copy_from_slice(&((bpm * 100.0).round() as u16).to_be_bytes());
     b[0xa0..0xa4].copy_from_slice(&beat.to_be_bytes());
     b[0xa6] = beat_in_bar;

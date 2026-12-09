@@ -36,7 +36,15 @@ pub struct PlayerState {
     pub is_master: Option<bool>,
     pub on_air: Option<bool>,
     pub track_id: Option<u32>,
+    /// Player whose media the track was loaded from (status 0x28).
+    pub track_device: u8,
+    /// Slot on that player: 1 CD, 2 SD, 3 USB, 4 rekordbox collection.
+    pub track_slot: u8,
+    pub track_type: u8,
     pub beat_number: Option<u32>,
+    pub synced: Option<bool>,
+    /// Receive time of the last status packet.
+    pub last_status_ns: Option<MonoNs>,
     pub has_status: bool,
 }
 
@@ -58,7 +66,12 @@ impl PlayerState {
             is_master: None,
             on_air: None,
             track_id: None,
+            track_device: 0,
+            track_slot: 0,
+            track_type: 0,
             beat_number: None,
+            synced: None,
+            last_status_ns: None,
             has_status: false,
         }
     }
@@ -198,12 +211,27 @@ impl DjLinkState {
         pl.playing = s.is_playing();
         pl.is_master = Some(s.is_master());
         pl.on_air = Some(s.is_on_air());
+        pl.synced = Some(s.is_synced());
         pl.beat_number = s.beat_number;
+        pl.last_status_ns = Some(now);
         if let Some(bpm) = s.bpm_raw {
             pl.track_bpm = bpm as f64 / 100.0;
         }
-        if pl.track_id != Some(s.track_id) && s.track_id != 0 {
-            pl.track_id = Some(s.track_id);
+        if let Some(p) = s.pitch() {
+            pl.pitch = p;
+        }
+        if s.bpm_raw.is_some() {
+            pl.effective_bpm = pl.track_bpm * pl.pitch;
+        }
+        let new_track = (s.track_id != 0).then_some(s.track_id);
+        let source_changed = pl.track_device != s.track_device || pl.track_slot != s.track_slot;
+        pl.track_device = s.track_device;
+        pl.track_slot = s.track_slot;
+        pl.track_type = s.track_type;
+        if new_track.is_none() {
+            pl.track_id = None;
+        } else if pl.track_id != new_track || source_changed {
+            pl.track_id = new_track;
             self.events.push(TimedEvent {
                 at_ns: now,
                 event: MusicalEvent::TrackChanged {

@@ -26,6 +26,8 @@
 //! network. **Announce mode** (opt-in) additionally sends keep-alive packets as
 //! a virtual player so that players send status packets to us.
 
+pub mod dbserver;
+pub mod dbserver_mock;
 pub mod listener;
 pub mod packets;
 pub mod simulator;
