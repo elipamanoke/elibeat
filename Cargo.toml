@@ -14,7 +14,7 @@ members = [
     "crates/sc-events",
     "crates/sc-adapters",
     "crates/sc-engine",
-#    "apps/sync-core-cli",
+    "apps/sync-core-cli",
 ]
 # The Tauri desktop shell lives in apps/desktop/src-tauri and is its own
 # workspace member only when building the GUI (it needs WebKitGTK on Linux).
