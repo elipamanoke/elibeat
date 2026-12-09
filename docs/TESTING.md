@@ -1,0 +1,94 @@
+# Testing and measured results
+
+```bash
+cargo test --release --workspace -- --nocapture   # everything, prints measurements
+cargo test --release -p sc-dsp --test accuracy -- --nocapture
+cargo test --release -p sc-engine --test end_to_end -- --nocapture
+./target/release/sync-core bench
+```
+
+Release mode matters for timing tests (`[profile.test]` uses opt-level 2).
+Numbers below were measured in a Linux cloud container (shared CPU, no audio
+hardware); on a dedicated show machine timing is expected to be equal or
+better, but **must be re-measured there** (`sync-core bench`, Log & Metrics tab).
+
+## Test system
+
+| Layer | Tool |
+|---|---|
+| Synthetic music with exact ground truth | `sc-testgen`: deterministic drum/bass/chord synthesis, 9 styles, tempo ramps/jumps, breaks, silence, noise, loud leads, level changes, sample rates 44.1/48/96 kHz |
+| Evaluation | `sc-testgen::eval`: beat/downbeat F-measure (±70 ms, MIREX convention), phase-error statistics |
+| Real recordings | `sync-core analyze file.wav --truth beats.txt` (one beat per line: `time [beat-in-bar]`) |
+| Test audio export | `sync-core gen-test-audio -o dir` writes 12 WAVs + annotations |
+| DJ Link | packet builders + `Simulator` (multiple players, start/stop, master flag) over real UDP |
+| TCNet | simulated layer snapshots with packet cadence and jitter |
+| MIDI clock / MTC | synthetic byte streams with jitter |
+| Outputs | byte-layout tests (Art-Net, sACN, MIDI, OSC round trip) and UDP loopback timing |
+| Real-time safety | counting global allocator asserts zero allocations in `Analyzer::process` |
+| End to end | engine with test-signal audio + DJ Link simulator + OSC receiver |
+
+## Results (latest run)
+
+### Audio analysis (`sc-dsp/tests/accuracy.rs`, scoring after 6 s acquisition)
+
+| Track | Beat F | Phase mean / p95 | BPM err | Downbeat F |
+|---|---|---|---|---|
+| techno 128 | 1.000 | 0.6 / 0.9 ms | 0.01 | 1.000 |
+| house 124 | 1.000 | 0.8 / 1.0 ms | 0.01 | 1.000 |
+| progressive house 126 | 1.000 | 0.8 / 1.7 ms | 0.02 | 1.000 |
+| melodic techno 122 | 1.000 | 0.7 / 0.9 ms | 0.01 | 1.000 |
+| trance 138 | 1.000 | 0.9 / 1.6 ms | 0.02 | 1.000 |
+| edm 150 | 1.000 | 0.7 / 1.2 ms | 0.02 | 1.000 |
+| slow house 98 | 1.000 | 0.7 / 1.0 ms | 0.00 | 1.000 |
+| breakbeat 130 (syncopated) | 1.000 | 1.0 / 2.1 ms | 0.02 | 1.000 |
+| half-time 140 | 1.000 | 0.8 / 1.4 ms | 0.01 | 1.000 |
+| drum & bass 174 | 0.951 | 8.6 / 1.5 ms | 0.02 | 0.921 |
+| noisy house 125 | 1.000 | 0.2 / 0.4 ms | 0.01 | 1.000 |
+| loud lead 128 | 1.000 | 0.7 / 1.0 ms | 0.01 | 1.000 |
+| house at −30 dB / −1 dB gain | 1.000 / 1.000 | 0.6 / 0.9 ms mean | ≤ 0.03 | 1.000 |
+| techno 132 @ 48 kHz / 96 kHz | 1.000 | 0.9 / 1.2 ms | 0.01 | 1.000 |
+| break → drop 126 | 1.000 | 1.3 / 3.6 ms | 0.04 | 1.000 |
+| silence gap 128 | 0.988 | 6.4 / 1.3 ms | 0.02 | 0.938 |
+| tempo ramp 120→130 | 1.000 | 5.8 / 13.1 ms | 0.48 | 1.000 |
+| tempo jump 124→132 | 1.000 | 4.9 / 48.7 ms | 0.48 | 1.000 |
+
+(DnB and silence-gap "mean > p95" come from a few outliers right after
+re-acquisition.) First lock after ≈ 4.5 s of music. Analysis speed 185–228×
+real time; worst single 256-frame block 1.9 ms (33 % of its 5.8 ms budget,
+on tempo re-estimation frames). Zero heap allocations per block.
+
+Breaks are reported 1–1.5 bars after the kick stops (needs evidence of a
+missing kick), drops within one beat of the kick's return.
+
+### Clock and sync
+
+* Failover audio ↔ DJ Link: no phase discontinuity (unit test asserts slew-only),
+  end-to-end take-over and fail-back verified.
+* Tap tempo, free-wheel decay, bar re-alignment by votes, snap after two large
+  errors: `sc-clock` tests.
+
+### Inputs
+
+| Path | Result |
+|---|---|
+| DJ Link simulator → UDP loopback → listener | beat interval jitter 0.16–0.19 ms |
+| TCNet beat-line reconstruction (50 ms cadence, 8 ms jitter) | mean 5.4 ms, max 10.6 ms |
+| MIDI clock with 1 ms USB-like jitter | BPM error < 0.05, beat time error 0–1 ms |
+| Sample-clock mapping | worst 120 µs |
+
+### Outputs and end to end
+
+| Path | Result |
+|---|---|
+| OSC scheduled send → loopback receive (`sync-core bench`, n=200) | median 62 µs, p95 132 µs, p99 286 µs, max 317 µs |
+| OSC with 5 ms latency compensation (test) | median 59 µs, p95 114 µs, never early by > 0.2 ms |
+| Audio test signal → analysis → clock → trigger → OSC (end to end) | beat interval error ≤ 0.14 ms |
+| Core loop (1 kHz) | wake-up lateness mean 95 µs; work 2–3 µs per tick |
+| MIDI clock generator | pulse times within 1 µs of the clock model |
+
+### Not yet measured
+
+* Real audio interfaces (round-trip latency, ASIO buffer sizes)
+* Real CDJ/XDJ networks, ShowKontrol, MIDI hardware
+* Reaction of ONYX/MagicQ/Resolume/MadMapper to the messages (their own processing latency)
+* Multi-hour soak test

@@ -1,0 +1,86 @@
+# SYNC CORE – Real-Time Audio & DJ Show Synchronization Engine
+
+SYNC CORE builds one precise musical master clock from several timing
+sources and drives lighting and video systems with it:
+
+```
+ Line-in / USB / ASIO audio ─┐                         ┌─ OSC   → Resolume Arena, MadMapper, ONYX, MagicQ
+ Pioneer Pro DJ Link ────────┤   Source arbitration    ├─ MIDI  → notes, CC, 24-PPQN clock, Start/Stop/SPP
+ ShowKontrol (TCNet) ────────┼─▶ + master clock      ─▶├─ Art-Net (ArtDmx)
+ MIDI clock / MTC ───────────┤   + trigger engine      ├─ sACN (E1.31)
+ Tap / manual ───────────────┘                         └─ UI (Tauri desktop app), CLI
+```
+
+**Kurzüberblick (DE):** Rust-Kern mit Echtzeit-Audioanalyse (Onsets, BPM, Beat-Phase, Downbeat, Break/Drop/Stille),
+Pro-DJ-Link-, TCNet-, MIDI-Clock/MTC- und manuellen Quellen, sprungfreiem Failover zwischen Quellen, einer
+vorausschauenden Trigger-Engine mit Quantisierung und Latenzkompensation sowie Ausgängen für OSC, MIDI, Art-Net und
+sACN. Ausgänge starten immer **unscharf** (disarmed). Desktop-Oberfläche mit Tauri 2 + React. Jede Zahl in dieser
+Dokumentation stammt aus einem Test im Repository – siehe [docs/TESTING.md](docs/TESTING.md). Der Umsetzungsstand jeder
+Funktion steht in [docs/STATUS.md](docs/STATUS.md).
+
+## Highlights (measured, see [docs/TESTING.md](docs/TESTING.md))
+
+| What | Result |
+|---|---|
+| Beat tracking, 4/4 electronic music 98–150 BPM (synthetic suite, 14 tracks) | beat F-measure **1.000**, mean phase error **0.2–1.3 ms**, BPM error ≤ 0.04 |
+| Drum & bass 174 BPM | beat F 0.951, downbeat F 0.921 |
+| Downbeat (bar position) | F **1.000** on all 4/4 styles incl. half-time and breakbeat |
+| Analysis cost | ~200× real time on one core, **zero heap allocations** per audio block |
+| Scheduled OSC send → UDP receive (loopback) | median **59–62 µs**, p99 < 0.3 ms |
+| Beat-triggered OSC from live analysis, interval error | **0.12–0.14 ms** worst case |
+| Source failover audio ↔ Pro DJ Link | phase-continuous, no beat jumps (tested end to end) |
+
+## Quick start
+
+```bash
+# build & run all tests (Rust ≥ 1.88)
+cargo test --release --workspace
+
+# run the engine with the built-in test signal + Pro DJ Link listener
+cargo run --release -p sync-core-cli -- run
+
+# list audio/MIDI devices and network interfaces
+cargo run --release -p sync-core-cli -- devices
+
+# make a configuration with Resolume and MagicQ presets, then run it
+cargo run --release -p sync-core-cli -- config -p resolume -p magicq --host 192.168.1.20 -o show.json
+cargo run --release -p sync-core-cli -- run -c show.json
+
+# desktop app (needs Node ≥ 20 and the Tauri system dependencies, see docs/INSTALL.md)
+cd apps/desktop && npm install && npx tauri dev
+```
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `crates/sc-types` | shared data model: observations, clock snapshot, musical events |
+| `crates/sc-time` | monotonic time base, precise sleeping |
+| `crates/sc-dsp` | real-time analysis: STFT, multiband onsets, tempo, PLL beat tracker, downbeat, sections |
+| `crates/sc-clock` | master clock: phase slewing, snapping, bar alignment, free-wheel, tap tempo |
+| `crates/sc-sync` | source health, arbitration (priority / auto / fixed), failover |
+| `crates/sc-audio-io` | cpal input (ASIO/WASAPI/CoreAudio/ALSA/JACK), lock-free transfer, sample-clock mapping, WAV |
+| `crates/sc-djlink` | Pro DJ Link receiver, master selection, packet simulator |
+| `crates/sc-showkontrol` | TCNet layer mapping; live listener behind feature `tcnet` |
+| `crates/sc-output` | OSC, MIDI, Art-Net, sACN outputs with scheduled sending and arming |
+| `crates/sc-events` | trigger engine, MIDI clock / OSC state / DMX beat generators |
+| `crates/sc-adapters` | presets for Resolume, MadMapper, ONYX, MagicQ |
+| `crates/sc-engine` | runtime: threads, config, MIDI-clock/MTC input, watchdog, metrics |
+| `crates/sc-testgen` | deterministic synthetic music with ground truth + evaluation metrics |
+| `apps/sync-core-cli` | `sync-core` command line |
+| `apps/desktop` | Tauri 2 + React 19 desktop app |
+
+## Documentation
+
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) – design, threads, real-time rules, algorithms
+* [docs/INSTALL.md](docs/INSTALL.md) – building and installing on Windows, macOS, Linux
+* [docs/INTERFACES.md](docs/INTERFACES.md) – configuration, commands, status, wire formats
+* [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) – Pro DJ Link, ShowKontrol/TCNet, ONYX, MagicQ, Resolume, MadMapper: sources and verification state
+* [docs/STATUS.md](docs/STATUS.md) – implementation status of every feature
+* [docs/TESTING.md](docs/TESTING.md) – test system and measured results
+* [docs/ROADMAP.md](docs/ROADMAP.md) – phases, risks, next steps
+
+## License
+
+MIT OR Apache-2.0. Third-party protocol knowledge is credited in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md);
+no GPL code is included.
