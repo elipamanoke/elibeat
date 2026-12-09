@@ -143,6 +143,9 @@ fn metadata_items(t: &TrackData) -> Vec<(u32, String, u32)> {
 }
 
 fn serve(mut s: TcpStream, device: u8, tracks: &HashMap<u32, TrackData>) -> std::io::Result<()> {
+    // Windows and macOS hand out accepted sockets in the listener's
+    // non-blocking mode (Linux does not); this connection must block.
+    s.set_nonblocking(false)?;
     s.set_read_timeout(Some(Duration::from_secs(10)))?;
     s.set_nodelay(true)?;
     let mut buf = Vec::new();
