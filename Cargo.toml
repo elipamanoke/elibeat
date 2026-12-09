@@ -11,8 +11,8 @@ members = [
     "crates/sc-djlink",
 #    "crates/sc-showkontrol",
     "crates/sc-output",
-#    "crates/sc-events",
-#    "crates/sc-adapters",
+    "crates/sc-events",
+    "crates/sc-adapters",
 #    "crates/sc-engine",
 #    "apps/sync-core-cli",
 ]

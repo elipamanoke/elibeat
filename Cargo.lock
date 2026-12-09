@@ -1009,6 +1009,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sc-adapters"
+version = "0.1.0"
+dependencies = [
+ "sc-events",
+ "sc-output",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sc-audio-io"
 version = "0.1.0"
 dependencies = [
@@ -1053,6 +1063,16 @@ dependencies = [
  "sc-testgen",
  "sc-types",
  "serde",
+]
+
+[[package]]
+name = "sc-events"
+version = "0.1.0"
+dependencies = [
+ "sc-output",
+ "sc-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
