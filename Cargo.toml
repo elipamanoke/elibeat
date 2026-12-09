@@ -7,8 +7,8 @@ members = [
     "crates/sc-dsp",
     "crates/sc-clock",
     "crates/sc-sync",
-#    "crates/sc-audio-io",
-#    "crates/sc-djlink",
+    "crates/sc-audio-io",
+    "crates/sc-djlink",
 #    "crates/sc-showkontrol",
 #    "crates/sc-output",
 #    "crates/sc-events",
@@ -59,7 +59,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
 thiserror = "2"
-socket2 = "0.6"
+socket2 = { version = "0.6", features = ["all"] }
 if-addrs = "0.13"
 tcnet = "0.1.2"
 

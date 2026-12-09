@@ -1,0 +1,17 @@
+[package]
+name = "sc-djlink"
+description = "SYNC CORE Pioneer/AlphaTheta Pro DJ Link receiver (beat/status packets), master selection and simulator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+sc-time = { workspace = true }
+serde = { workspace = true }
+socket2 = { workspace = true }
+crossbeam-channel = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+if-addrs = { workspace = true }
