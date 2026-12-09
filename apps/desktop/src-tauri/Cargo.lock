@@ -3300,6 +3300,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rekordbox-pdb"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a5c748a2f596d999010b766c6c497fd6eb2bc91458c15c8c786b0cbce355a71"
+
+[[package]]
 name = "rend"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3485,7 +3491,9 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "if-addrs",
+ "sc-rekordbox",
  "sc-time",
+ "sc-track",
  "sc-types",
  "serde",
  "socket2",
@@ -3517,10 +3525,13 @@ dependencies = [
  "sc-dsp",
  "sc-events",
  "sc-output",
+ "sc-rekordbox",
+ "sc-show",
  "sc-showkontrol",
  "sc-sync",
  "sc-testgen",
  "sc-time",
+ "sc-track",
  "sc-types",
  "serde",
  "serde_json",
@@ -3550,6 +3561,27 @@ dependencies = [
  "socket2",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "sc-rekordbox"
+version = "0.1.0"
+dependencies = [
+ "rekordbox-pdb",
+ "sc-track",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sc-show"
+version = "0.1.0"
+dependencies = [
+ "sc-events",
+ "sc-track",
+ "sc-types",
+ "serde",
 ]
 
 [[package]]
@@ -3586,6 +3618,13 @@ name = "sc-time"
 version = "0.1.0"
 dependencies = [
  "sc-types",
+]
+
+[[package]]
+name = "sc-track"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -4073,7 +4112,10 @@ dependencies = [
  "sc-djlink",
  "sc-engine",
  "sc-output",
+ "sc-rekordbox",
+ "sc-show",
  "sc-time",
+ "sc-track",
  "sc-types",
  "serde",
  "serde_json",

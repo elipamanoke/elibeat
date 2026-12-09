@@ -3,10 +3,11 @@ import { IN_TAURI, api } from "./api";
 import { LivePanel, TopBar } from "./components/Live";
 import { LogPanel, OutputsPanel, SourcesPanel, TriggersPanel } from "./components/Panels";
 import { SettingsPanel } from "./components/Settings";
+import { PlayersPanel, ShowPanel } from "./components/Show";
 import { useLog, useStatus } from "./hooks";
 import type { EngineConfig } from "./types";
 
-const TABS = ["Live", "Sources", "Outputs", "Triggers", "Settings", "Log & Metrics"] as const;
+const TABS = ["Live", "Players", "Show", "Sources", "Outputs", "Triggers", "Settings", "Log & Metrics"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -50,6 +51,8 @@ export default function App() {
         {error && <p className="err">Engine unavailable: {error}</p>}
         {!status && !error && <p className="hint">Waiting for engine…</p>}
         {status && tab === "Live" && <LivePanel status={status} />}
+        {status && tab === "Players" && <PlayersPanel status={status} config={config} />}
+        {status && tab === "Show" && <ShowPanel status={status} config={config} onReload={reload} />}
         {status && tab === "Sources" && <SourcesPanel status={status} config={config} />}
         {status && tab === "Outputs" && <OutputsPanel status={status} />}
         {status && tab === "Triggers" && <TriggersPanel status={status} config={config} onApply={apply} />}

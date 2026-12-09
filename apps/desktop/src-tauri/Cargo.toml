@@ -27,6 +27,9 @@ sc-output = { path = "../../../crates/sc-output" }
 sc-djlink = { path = "../../../crates/sc-djlink" }
 sc-time = { path = "../../../crates/sc-time" }
 sc-types = { path = "../../../crates/sc-types" }
+sc-track = { path = "../../../crates/sc-track" }
+sc-rekordbox = { path = "../../../crates/sc-rekordbox" }
+sc-show = { path = "../../../crates/sc-show" }
 
 [features]
 default = []

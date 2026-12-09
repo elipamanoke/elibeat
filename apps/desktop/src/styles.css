@@ -134,3 +134,26 @@ canvas.spectrum { flex: 1; height: 120px; display: block; background: #0e1115; b
 .log b { color: var(--blue); margin-right: 8px; font-weight: 600; }
 .log .warn b { color: var(--warn); }
 .log .error b, .log .error { color: var(--bad); }
+
+/* players + show editor */
+.players { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 12px; }
+.player.master { border-color: var(--accent); }
+.phead { display: flex; gap: 12px; align-items: center; }
+.pnum { font-size: 28px; width: 34px; text-align: center; color: var(--accent); }
+.ptitle { flex: 1; min-width: 0; }
+.ptitle div { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptitle small { color: var(--dim); }
+.pflags { display: flex; gap: 6px; align-items: center; }
+.strip { width: 100%; height: 74px; display: block; margin: 10px 0 6px; border-radius: 4px; cursor: crosshair; }
+.showgrid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(480px, 2fr) minmax(320px, 1.2fr); gap: 12px; align-items: start; }
+.showgrid h3 { display: flex; gap: 8px; align-items: baseline; }
+.showgrid h3 small { color: var(--dim); font-weight: normal; }
+.tracklist { list-style: none; padding: 0; margin: 6px 0; max-height: 280px; overflow: auto; }
+.tracklist li { padding: 3px 6px; cursor: pointer; border-radius: 3px; }
+.tracklist li:hover { background: rgba(255, 255, 255, 0.05); }
+.tracklist li.sel { background: var(--blue); color: #fff; }
+.cueform { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0; }
+.cueform label { display: flex; flex-direction: column; font-size: 11px; color: var(--dim); }
+.cueform input[type="number"] { width: 80px; }
+.tbl.small td, .tbl.small th { font-size: 12px; padding: 3px 6px; }
+@media (max-width: 1300px) { .showgrid { grid-template-columns: 1fr; } }

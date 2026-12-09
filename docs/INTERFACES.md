@@ -145,3 +145,41 @@ start) or `Continue`; `Stop` when the clock stops.
 | ANSI E1.31-2018 (sACN) data packet | ANSI E1.31 | `sc-output/src/sacn.rs` (byte-layout test) |
 | Pro DJ Link (keep-alive 0x06, beat 0x28, CDJ status 0x0a) | see INTEGRATIONS.md | `sc-djlink/src/packets.rs` with per-field verification table |
 | TCNet | TC Supply TCNet Link Specification | via `tcnet` crate |
+| Pro DJ Link dbserver (TCP 12523 port query, message/field encoding, menus, beat grid, cues, waveform preview, analysis tag) | community documentation, see INTEGRATIONS.md | `sc-djlink/src/dbserver.rs` (+ `dbserver_mock.rs`) |
+| rekordbox ANLZ `.DAT/.EXT` (PMAI, PQTZ, PCOB, PCO2, PWAV, PSSI) | community documentation | `sc-rekordbox/src/anlz.rs` (parser + builder for tests) |
+| rekordbox `export.pdb` | via `rekordbox-pdb` crate | `sc-rekordbox/src/lib.rs` |
+
+## 7. Show (`EngineConfig.show`)
+
+```jsonc
+{
+  "cues": [{
+    "id": "cue_drop", "name": "Drop", "enabled": true,
+    "track": "artist|title|420",          // signature: artist|title|duration_s, lowercased
+    "start_beat": 257, "end_beat": 385,   // track beats from 1, end exclusive
+    "filter": { "type": "on_air" },       // any | master | on_air | {type:player, player:n}
+    "entered": [], "started": [ /* Action */ ], "beat": [], "ended": [], "exited": []
+  }],
+  "phrase_triggers": [{
+    "id": "chorus", "name": "Chorus", "enabled": true,
+    "kinds": ["chorus"],                  // prefix match: "verse" matches verse1..6; [] = all
+    "filter": { "type": "master" }, "track": { "type": "any" },
+    "started": [], "beat": [], "fill": [], "ended": []
+  }],
+  "track_triggers": [{
+    "id": "t1", "name": "Any track", "enabled": true, "filter": { "type": "on_air" },
+    "track": { "type": "title_contains", "value": "remix" },
+    "loaded": [], "started": [], "stopped": [], "unloaded": []
+  }]
+}
+```
+
+Actions are the trigger-rule actions (section 2). Additional OSC/DMX argument
+templates for show actions: `player_number`, `track_title`, `track_artist`,
+`track_beat`, `player_bpm`, `phrase_kind`, `cue_name`.
+`library_path` (JSON, default `library.json` next to the config) stores
+imported tracks; `metadata.enabled` / `metadata.query_port` control the
+dbserver client. Desktop commands: `track(player)`, `import_library(path)`,
+`library_search(query)`, `library_track(signature)`, `save_show(show)`.
+`EngineStatus.players[]` and `EngineStatus.show` carry per-player track state
+and recent show firings.

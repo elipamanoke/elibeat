@@ -358,6 +358,20 @@ impl Engine {
         Ok(rep)
     }
 
+    /// Replace the show live (no restart). Validates outputs; the caller
+    /// persists the configuration.
+    pub fn set_show(&mut self, show: sc_show::Show) -> anyhow::Result<()> {
+        show.validate().map_err(|e| anyhow::anyhow!(e))?;
+        for o in show.outputs() {
+            if !self.cfg.outputs.iter().any(|x| x.id == o) {
+                anyhow::bail!("show targets unknown output '{o}'");
+            }
+        }
+        self.cfg.show = show.clone();
+        self.command(Command::SetShow(show));
+        Ok(())
+    }
+
     /// Search the library (title/artist substring) – for the show editor.
     pub fn library_search(&self, q: &str, limit: usize) -> Vec<sc_track::TrackMeta> {
         let q = q.to_lowercase();

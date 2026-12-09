@@ -18,6 +18,12 @@ sACN. Ausgänge starten immer **unscharf** (disarmed). Desktop-Oberfläche mit T
 Dokumentation stammt aus einem Test im Repository – siehe [docs/TESTING.md](docs/TESTING.md). Der Umsetzungsstand jeder
 Funktion steht in [docs/STATUS.md](docs/STATUS.md).
 
+**Track-aware shows (Beat-Link-Trigger-Funktionen eingebaut):** Mit eingeschaltetem Announce-Modus liest SYNC CORE
+Titel, Beatgrid, Cues, Wellenform und Phrasen direkt von den CDJs (dbserver) oder aus einem importierten rekordbox-USB-Export.
+Show-Cues hängen an Beat-Bereichen bestimmter Tracks, Phrasen-Trigger an der rekordbox-Songstruktur (Intro/Up/Down/Chorus…),
+Track-Trigger an Laden/Start/Stopp. Tabs **Players** und **Show** in der Desktop-App; Beat Link Trigger muss nicht parallel
+laufen. Stand je Funktion: [docs/STATUS.md § I](docs/STATUS.md).
+
 ## Highlights (measured, see [docs/TESTING.md](docs/TESTING.md))
 
 | What | Result |
@@ -38,6 +44,11 @@ cargo test --release --workspace
 
 # run the engine with the built-in test signal + Pro DJ Link listener
 cargo run --release -p sync-core-cli -- run
+
+# simulated CDJs that also serve track metadata (grid, cues, phrases), then run with announce on
+#   sync-core djlink-sim --serve-metadata      (other terminal: sync-core run with djlink.announce = true)
+# inspect a rekordbox USB export / query a real player
+#   sync-core rekordbox inspect /Volumes/USB      sync-core db-query 192.168.1.11 123
 
 # list audio/MIDI devices and network interfaces
 cargo run --release -p sync-core-cli -- devices
@@ -60,7 +71,10 @@ cd apps/desktop && npm install && npx tauri dev
 | `crates/sc-clock` | master clock: phase slewing, snapping, bar alignment, free-wheel, tap tempo |
 | `crates/sc-sync` | source health, arbitration (priority / auto / fixed), failover |
 | `crates/sc-audio-io` | cpal input (ASIO/WASAPI/CoreAudio/ALSA/JACK), lock-free transfer, sample-clock mapping, WAV |
-| `crates/sc-djlink` | Pro DJ Link receiver, master selection, packet simulator |
+| `crates/sc-djlink` | Pro DJ Link receiver, master selection, dbserver metadata client (+ mock server), packet simulator |
+| `crates/sc-track` | track data model: metadata, beat grid, cues, phrases, waveform preview |
+| `crates/sc-rekordbox` | rekordbox USB/SD export import (`export.pdb` + ANLZ), track library |
+| `crates/sc-show` | show engine: track-bound cues, phrase triggers, track triggers |
 | `crates/sc-showkontrol` | TCNet layer mapping; live listener behind feature `tcnet` |
 | `crates/sc-output` | OSC, MIDI, Art-Net, sACN outputs with scheduled sending and arming |
 | `crates/sc-events` | trigger engine, MIDI clock / OSC state / DMX beat generators |

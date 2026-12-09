@@ -86,9 +86,22 @@ missing kick), drops within one beat of the kick's return.
 | Core loop (1 kHz) | wake-up lateness mean 95 µs; work 2–3 µs per tick |
 | MIDI clock generator | pulse times within 1 µs of the clock model |
 
+### Track-aware show control
+
+| Test | What it checks |
+|---|---|
+| `sc-djlink` dbserver unit tests + `client_against_mock` | message/field encoding round trips, menu paging, metadata, beat grid, cues, waveform, phrases via analysis tag against `MockDbServer` |
+| `sc-rekordbox/tests/import.rs` | real `export.pdb` fixtures (one-song, bigger export) + synthetic ANLZ (grid, PCOB/PCO2 cues, PWAV, masked PSSI) |
+| `sc-show` unit tests | cue enter/start/beat/end/exit, jumps without beat spam, phrase start/fill/end, track loaded/started/stopped/unloaded, filters |
+| `sc-engine/tests/show.rs` (end to end) | simulated CDJ at 150 BPM + mock dbserver → metadata fetched → show cue over beats 9–13 fires start, 4 beats and end 400 ms apart; track trigger fires on load |
+| UI | Players and Show tabs exercised in the browser mock with Playwright (no console errors; add cue + save show) |
+
+Metadata fetch against the simulator (`djlink-sim --serve-metadata`): about 5 ms
+for metadata, grid, cues, waveform and phrases.
+
 ### Not yet measured
 
 * Real audio interfaces (round-trip latency, ASIO buffer sizes)
-* Real CDJ/XDJ networks, ShowKontrol, MIDI hardware
+* Real CDJ/XDJ networks (incl. dbserver metadata and the analysis-tag request), real rekordbox ANLZ files, ShowKontrol, MIDI hardware
 * Reaction of ONYX/MagicQ/Resolume/MadMapper to the messages (their own processing latency)
 * Multi-hour soak test

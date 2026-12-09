@@ -2,7 +2,8 @@
 // browser (`npm run dev` without Tauri) a local simulation stands in so the
 // UI can be developed and reviewed without the engine. The UI shows a
 // "SIMULATION" badge in that case.
-import type { ClockReply, Command, Devices, EngineConfig, EngineStatus, LogEntry, Preset, SourceKind } from "./types";
+import type { ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, Show, SourceKind, TrackData, TrackMeta } from "./types";
+import { signatureOf } from "./types";
 
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -23,6 +24,11 @@ export const api = {
   applyConfig: (config: EngineConfig) => invoke<void>("apply_config", { config }),
   devices: () => invoke<Devices>("devices"),
   presets: () => invoke<Preset[]>("presets"),
+  track: (player: number) => invoke<TrackData | null>("track", { player }),
+  importLibrary: (path: string) => invoke<ImportReport>("import_library", { path }),
+  librarySearch: (query: string) => invoke<TrackMeta[]>("library_search", { query }),
+  libraryTrack: (signature: string) => invoke<TrackData | null>("library_track", { signature }),
+  saveShow: (show: Show) => invoke<void>("save_show", { show }),
 };
 
 // ------------------------------------------------------------------ mock ----
@@ -59,6 +65,8 @@ let mockConfig: EngineConfig = {
   ],
   generators: {},
   trigger_lookahead_ms: 60,
+  show: { cues: [], phrase_triggers: [], track_triggers: [] },
+  library_path: "library.json",
 };
 
 function snapshot() {
@@ -70,6 +78,44 @@ function snapshot() {
     beat_phase: pos - bn, bar_phase: (((pos / 4) % 1) + 1) % 1, is_downbeat: bn % 4 === 0 && pos - bn < 0.1, quarter_position: pos, eighth_position: pos * 2, sixteenth_position: pos * 4,
     next_beat_ns: now + (bn + 1 - pos) * 6e10 / sim.bpm, next_bar_ns: now, confidence: 0.92, active_source: "audio" as SourceKind, status: "locked" as const, phase_error_beats: 0.002,
   };
+}
+
+// Two simulated CDJs with analysed tracks (beat grid, cues, phrases, waveform).
+function simTrack(id: number, title: string, bpm: number): TrackData {
+  const period = 60000 / bpm;
+  const beats = 896;
+  const kinds = ["intro", "up", "down", "up", "chorus", "down", "outro"];
+  return {
+    meta: { rekordbox_id: id, title, artist: "Simulated Artist", album: "", genre: "Techno", label: "", comment: "", key: id % 2 ? "8A" : "9A", duration_s: Math.floor((beats * period) / 1000), tempo: bpm, path: "" },
+    grid: { beats: Array.from({ length: beats }, (_, i) => ({ beat_in_bar: (i % 4) + 1, tempo_x100: bpm * 100, time_ms: Math.round(i * period) })) },
+    cues: [
+      { kind: "memory", hot_cue: 0, time_ms: 0, loop_end_ms: null, comment: "", color: null },
+      { kind: "hot", hot_cue: 1, time_ms: Math.round(256 * period), loop_end_ms: null, comment: "Break", color: [40, 226, 20] },
+      { kind: "hot", hot_cue: 2, time_ms: Math.round(512 * period), loop_end_ms: null, comment: "Drop", color: [230, 40, 40] },
+    ],
+    phrases: kinds.map((k, i) => ({ start_beat: 1 + i * 128, end_beat: 1 + (i + 1) * 128, kind: k, fill_start_beat: (i + 1) * 128 - 7 })),
+    mood: "high",
+    waveform: { heights: Array.from({ length: 400 }, (_, i) => Math.round(8 + 20 * Math.abs(Math.sin(i / 9)) * (i > 140 && i < 180 ? 0.3 : 1))), whiteness: Array.from({ length: 400 }, (_, i) => (i * 3) % 8) },
+    source: "simulation",
+  };
+}
+const simTracks: Record<number, TrackData> = { 1: simTrack(101, "Nachtfahrt (Extended Mix)", 128), 2: simTrack(102, "Second Track", 126) };
+
+function mockPlayers(): PlayerTrackView[] {
+  const secs = (performance.now() - t0) / 1000;
+  return [1, 2].map((p) => {
+    const t = simTracks[p];
+    const playing = p === 1 || secs % 60 > 30;
+    const beat = Math.max(1, Math.floor(((secs + (p === 2 ? 200 : 0)) * t.meta.tempo) / 60) % (t.grid?.beats.length ?? 1) + 1);
+    const phrase = t.phrases.find((x) => beat >= x.start_beat && beat < x.end_beat);
+    return {
+      player: p, name: `CDJ-3000 (sim)`, playing, master: p === 1, on_air: p === 1, bpm: t.meta.tempo, pitch: 1, source_player: p, slot: 3, track_id: t.meta.rekordbox_id,
+      metadata: "ok", error: null, title: t.meta.title, artist: t.meta.artist, key: t.meta.key, duration_s: t.meta.duration_s, tempo: t.meta.tempo, signature: signatureOf(t.meta), data_source: "simulation",
+      track_beat: beat, bar: Math.floor((beat - 1) / 4) + 1, position_ms: t.grid?.beats[beat - 1]?.time_ms ?? null, phrase: phrase?.kind ?? null,
+      active_cues: (mockConfig.show?.cues ?? []).filter((c) => c.track === signatureOf(t.meta) && beat >= c.start_beat && beat < c.end_beat).map((c) => c.id),
+      cues: t.cues.length, phrases: t.phrases.length, has_grid: true, has_waveform: true,
+    };
+  });
 }
 
 let wave: [number, number][] = [];
@@ -93,6 +139,8 @@ function mockStatus(): EngineStatus {
     recent_triggers: [], triggers_fired: sim.fired,
     metrics: { ticks: 0, wake_late_mean_us: 80, wake_late_max_us: 900, work_mean_us: 4, work_max_us: 60, overruns: 0, source_latency_ms: 112, uptime_s: (performance.now() - t0) / 1000 },
     log_seq: sim.seq,
+    players: mockPlayers(),
+    show: { cues: mockConfig.show?.cues.length ?? 0, phrase_triggers: mockConfig.show?.phrase_triggers.length ?? 0, track_triggers: mockConfig.show?.track_triggers.length ?? 0, fired_total: 0, recent: [], library_tracks: 2, library_path: "library.json (simulation)" },
   };
 }
 
@@ -115,6 +163,19 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
       return { audio: [{ host: "Simulated", name: "Line In 1/2", is_default: true, channels: 2, default_sample_rate: 48000, loopback: false }], midi_in: ["Simulated MIDI In"], midi_out: ["Simulated MIDI Out"], interfaces: ["eth0 169.254.10.2/16"] };
     case "presets":
       return [];
+    case "track":
+      return simTracks[args?.player as number] ?? null;
+    case "import_library":
+      mlog("info", "library", `import ${args?.path} (simulation)`);
+      return { export: `${args?.path}/PIONEER/rekordbox/export.pdb`, tracks: 2, with_grid: 2, with_cues: 2, with_phrases: 2, missing_analysis: 0, warnings: [] };
+    case "library_search":
+      return Object.values(simTracks).map((t) => t.meta).filter((m) => `${m.title} ${m.artist}`.toLowerCase().includes(String(args?.query ?? "").toLowerCase()));
+    case "library_track":
+      return Object.values(simTracks).find((t) => signatureOf(t.meta) === args?.signature) ?? null;
+    case "save_show":
+      mockConfig = { ...mockConfig, show: structuredClone(args?.show as Show) };
+      mlog("info", "show", "show saved (simulation)");
+      return;
     case "command": {
       const c = args?.cmd as Command;
       if (c.cmd === "arm_all") (c.arg ? mockConfig.outputs.forEach((o) => sim.armed.add(o.id)) : sim.armed.clear());

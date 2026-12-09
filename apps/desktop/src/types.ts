@@ -158,6 +158,89 @@ export interface EngineStatus {
   triggers_fired: number;
   metrics: CoreMetrics;
   log_seq: number;
+  players: PlayerTrackView[];
+  show: ShowStatus;
+}
+
+// ---- tracks, library and show (sc-track / sc-show / sc-engine) ----
+
+export interface GridBeat { beat_in_bar: number; tempo_x100: number; time_ms: number }
+export interface Cue { kind: "memory" | "hot" | "loop"; hot_cue: number; time_ms: number; loop_end_ms: number | null; comment: string; color: [number, number, number] | null }
+export interface Phrase { start_beat: number; end_beat: number; kind: string; fill_start_beat: number | null }
+export interface TrackMeta { rekordbox_id: number; title: string; artist: string; album: string; genre: string; label: string; comment: string; key: string; duration_s: number; tempo: number; path: string }
+export interface TrackData {
+  meta: TrackMeta;
+  grid: { beats: GridBeat[] } | null;
+  cues: Cue[];
+  phrases: Phrase[];
+  mood: "high" | "mid" | "low" | null;
+  waveform: { heights: number[]; whiteness: number[] } | null;
+  source: string;
+}
+
+export interface PlayerTrackView {
+  player: number;
+  name: string;
+  playing: boolean;
+  master: boolean;
+  on_air: boolean | null;
+  bpm: number;
+  pitch: number;
+  source_player: number;
+  slot: number;
+  track_id: number | null;
+  metadata: "none" | "loading" | "ok" | "error" | "no_status";
+  error: string | null;
+  title: string;
+  artist: string;
+  key: string;
+  duration_s: number;
+  tempo: number;
+  signature: string | null;
+  data_source: string;
+  track_beat: number | null;
+  bar: number | null;
+  position_ms: number | null;
+  phrase: string | null;
+  active_cues: string[];
+  cues: number;
+  phrases: number;
+  has_grid: boolean;
+  has_waveform: boolean;
+}
+
+export interface ShowFired { at_ns: number; player: number; id: string; name: string; event: string; beat: number }
+export interface ShowStatus { cues: number; phrase_triggers: number; track_triggers: number; fired_total: number; recent: ShowFired[]; library_tracks: number; library_path: string | null }
+
+export type Action = TriggerRule["actions"][number];
+export type PlayerFilter = { type: "any" } | { type: "master" } | { type: "on_air" } | { type: "player"; player: number };
+export type TrackMatch =
+  | { type: "any" }
+  | { type: "signature"; value: string }
+  | { type: "title_contains"; value: string }
+  | { type: "artist_contains"; value: string }
+  | { type: "genre_contains"; value: string };
+
+export interface ShowCue {
+  id: string; name: string; enabled: boolean; track: string; start_beat: number; end_beat: number; filter: PlayerFilter;
+  entered: Action[]; started: Action[]; beat: Action[]; ended: Action[]; exited: Action[];
+}
+export interface PhraseTrigger {
+  id: string; name: string; enabled: boolean; kinds: string[]; filter: PlayerFilter; track: TrackMatch;
+  started: Action[]; beat: Action[]; fill: Action[]; ended: Action[];
+}
+export interface TrackTrigger {
+  id: string; name: string; enabled: boolean; filter: PlayerFilter; track: TrackMatch;
+  loaded: Action[]; started: Action[]; stopped: Action[]; unloaded: Action[];
+}
+export interface Show { cues: ShowCue[]; phrase_triggers: PhraseTrigger[]; track_triggers: TrackTrigger[] }
+
+export interface ImportReport { export: string; tracks: number; with_grid: number; with_cues: number; with_phrases: number; missing_analysis: number; warnings: string[] }
+
+/** Track signature exactly as sc-track computes it. */
+export function signatureOf(m: { title: string; artist: string; duration_s: number }): string {
+  const norm = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  return `${norm(m.artist)}|${norm(m.title)}|${m.duration_s}`;
 }
 
 export interface LogEntry {
@@ -213,6 +296,9 @@ export interface EngineConfig {
   rules: TriggerRule[];
   generators: Record<string, unknown>;
   trigger_lookahead_ms: number;
+  show?: Show;
+  library_path?: string | null;
+  metadata?: { enabled: boolean; query_port: number };
   [k: string]: unknown;
 }
 

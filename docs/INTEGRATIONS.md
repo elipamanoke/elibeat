@@ -49,7 +49,28 @@ single rule for exactly this purpose.
   network latency (default 1 ms) is the beat time. Loopback jitter measured:
   ≤ 0.2 ms. Real-network jitter depends on the switch; it has **not** been
   measured on real players in this project.
-* **Licensing:** the GPL-licensed `prolink-proto` was deliberately not used.
+* **Track metadata (dbserver, `crates/sc-djlink/src/dbserver.rs`):** with
+  announce mode on, SYNC CORE asks the player that holds the media
+  (`RemoteDBServer` port query on TCP 12523, then the reported port) for
+  title/artist/key/duration/tempo (metadata menu 0x2002), the beat grid
+  (0x2204), cue points (0x2104), the waveform preview (0x2004) and the
+  song-structure tag (analysis-tag request 0x2c04 for `PSSI` in the `.EXT`
+  file). The requesting device number must be 1–4: a free one is chosen, or a
+  number other than the target's is borrowed. Layouts follow the community
+  documentation (DJ Link Ecosystem Analysis) as remembered and cross-checked
+  against an in-repo mock server; **the analysis-tag argument layout could not
+  be checked against the reference during development** and is marked
+  unverified. If it fails, phrases come from the imported library.
+* **rekordbox export import (`crates/sc-rekordbox`):** reads `export.pdb` with
+  the MIT-licensed `rekordbox-pdb` crate (tested on its real fixture exports)
+  and parses the ANLZ files (`PQTZ` beat grid, `PCOB`/`PCO2` cues incl. colours
+  and comments, `PWAV` preview, `PSSI` phrases incl. the XOR-masking of newer
+  exports) with an own parser. Real ANLZ files were not available; tests use
+  synthetic files written by the in-repo builder. Device Library Plus
+  (`exportLibrary.db`, encrypted SQLite) is not supported.
+* **Licensing:** the GPL-licensed `prolink-proto`, `prolink-rekordbox`,
+  `rbox` and Beat Link (EPL) were used only as descriptions of facts (field
+  offsets); no code was copied.
 
 ## ShowKontrol / TCNet (input)
 
@@ -137,6 +158,7 @@ single rule for exactly this purpose.
 | rosc | MIT/Apache-2.0 | OSC encoding |
 | midir | MIT | MIDI I/O |
 | tcnet (optional) | MIT/Apache-2.0 | TCNet |
+| rekordbox-pdb | MIT | `export.pdb` parsing (test fixtures from the same crate) |
 | socket2, crossbeam, parking_lot, serde, clap, hound, tauri, react | MIT/Apache-2.0 | infrastructure |
 
 `prodjlink-rs` (MIT) was used as a reference for packet offsets only; no code

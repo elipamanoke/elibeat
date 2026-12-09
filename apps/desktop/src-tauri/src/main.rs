@@ -88,6 +88,59 @@ fn apply_config(st: State<AppState>, config: EngineConfig) -> R<()> {
     Ok(())
 }
 
+/// Full data (grid, cues, phrases, waveform) of the track on `player`.
+#[tauri::command]
+fn track(st: State<AppState>, player: u8) -> R<Option<sc_track::TrackData>> {
+    Ok(st
+        .engine
+        .lock()
+        .as_ref()
+        .and_then(|e| e.track(player))
+        .map(|t| (*t).clone()))
+}
+
+/// Import a rekordbox USB/SD export into the library (runs on a worker thread).
+#[tauri::command]
+async fn import_library(
+    st: State<'_, AppState>,
+    path: String,
+) -> R<sc_rekordbox::ImportReport> {
+    // The engine lock is held only to read the library path; the import
+    // itself goes through Engine::import_library which locks the library.
+    let g = st.engine.lock();
+    let e = g.as_ref().ok_or("engine not running")?;
+    e.import_library(std::path::Path::new(&path)).map_err(err)
+}
+
+#[tauri::command]
+fn library_search(st: State<AppState>, query: String) -> R<Vec<sc_track::TrackMeta>> {
+    Ok(st
+        .engine
+        .lock()
+        .as_ref()
+        .map(|e| e.library_search(&query, 200))
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+fn library_track(st: State<AppState>, signature: String) -> R<Option<sc_track::TrackData>> {
+    Ok(st
+        .engine
+        .lock()
+        .as_ref()
+        .and_then(|e| e.library_track(&signature)))
+}
+
+/// Apply a show live and persist it in the configuration file.
+#[tauri::command]
+fn save_show(st: State<AppState>, show: sc_show::Show) -> R<()> {
+    let mut g = st.engine.lock();
+    let e = g.as_mut().ok_or("engine not running")?;
+    e.set_show(show).map_err(err)?;
+    e.config().save(&st.config_path).map_err(err)?;
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct Devices {
     audio: Vec<sc_audio_io::DeviceInfo>,
@@ -127,10 +180,13 @@ fn main() {
                 .app_config_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
             let config_path = dir.join("config.json");
-            let cfg = match EngineConfig::load(&config_path) {
+            let mut cfg = match EngineConfig::load(&config_path) {
                 Ok(c) => c,
                 Err(_) => EngineConfig::demo(),
             };
+            if cfg.library_path.is_none() {
+                cfg.library_path = Some(dir.join("library.json"));
+            }
             let engine = Engine::start(cfg).or_else(|e| {
                 eprintln!("config rejected ({e}); starting with defaults");
                 Engine::start(EngineConfig::default())
@@ -149,7 +205,12 @@ fn main() {
             get_config,
             apply_config,
             devices,
-            presets
+            presets,
+            track,
+            import_library,
+            library_search,
+            library_track,
+            save_show
         ])
         .run(tauri::generate_context!())
         .expect("error while running SYNC CORE");

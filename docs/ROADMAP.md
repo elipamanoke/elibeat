@@ -12,6 +12,7 @@
 | 6 | Trigger engine, generators, target presets | done |
 | 7 | ShowKontrol/TCNet, MIDI clock/MTC input, engine runtime, CLI | done (TCNet simulated) |
 | 8 | Desktop UI (Tauri + React) | done (Linux build verified) |
+| 8b | Track-aware show control (BLT feature set): dbserver metadata, rekordbox import, show engine, Players/Show UI | done (simulated) |
 | 9 | Field validation with real equipment, packaging, soak tests | **open** |
 
 ## Next steps (priority order)
@@ -22,6 +23,10 @@
      `sync-core analyze --truth`;
    * CDJ-3000/XDJ network: passive beat timing vs. audio, master hand-over,
      cable pull; enable `announce` and confirm status packets;
+   * CDJ-3000 + announce mode: `sync-core db-query <ip> <id>` for metadata,
+     grid, cues and **phrases** (the analysis-tag request is unverified);
+     import a real USB stick (`sync-core rekordbox inspect <root>`) and compare
+     the ANLZ results with rekordbox;
    * ShowKontrol + Bridge: `--features tcnet`, compare to DJ Link on the same decks;
    * each target: verify the preset addresses with the product's OSC/MIDI
      monitor, measure end-to-end light/video latency with a camera at 240 fps
@@ -45,6 +50,8 @@
 | Kick classification errors | false kick onsets | not used for timing | improve classifier |
 | Vendor OSC ranges differ by version (e.g. Resolume tempo) | wrong BPM at target | "verify range" marking, test_rule, MIDI-clock alternative | user verification |
 | OS scheduling jitter (Windows timer resolution, power saving) | late outputs | precise sleep with 1 ms spin, look-ahead scheduling, timing stats | measure on target machine; disable CPU power saving |
+| dbserver / ANLZ layouts are reverse-engineered; analysis-tag arguments unverified | missing phrases or metadata | library import as second source, errors shown per player, retries with backoff | verify on CDJ-3000 / CDJ-2000NXS2 |
+| Joining the network (announce) to get status and metadata | player-number collisions | free number 1–4 chosen, opt-in, default off | verify with 4 real players |
 | Network congestion on the show network | late/lost DJ Link or OSC packets | separate VLAN/switch recommended; late-drop counters | – |
 | WebView unavailable/slow | UI issue only | engine independent of UI; CLI fallback | – |
 | Accidental sends to a live show | show disruption | outputs start disarmed, disarm-all button, show-changing preset rules ship disabled | – |

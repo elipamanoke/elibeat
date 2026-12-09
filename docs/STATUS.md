@@ -42,7 +42,10 @@ the most important open item** (see ROADMAP).
 | Packet loss / player loss handling | 🧪 | timeouts, failover | no |
 | Opt-in announce as virtual player | 🟡 | sends keep-alives; reception of status depends on players, untested | no |
 | Interface selection | 🟡 | bind address + subnet filter; no per-NIC multicast config needed (broadcast) | no |
-| Track metadata (rekordbox database), beat grids, waveforms | ❌ | not needed for timing | – |
+| Full CDJ status (play state, master, on-air, pitch, loaded track, beat number) | 🧪 | needs announce mode; simulator + state tests | no |
+| Track metadata, beat grid, cues, waveform preview from the players (dbserver, TCP 12523/1051) | 🧪 | client tested against an in-repo mock server built from the community protocol description | no |
+| Song structure (phrases) live from the player | 🧪 | via the analysis-tag request; **argument layout unverified** (reference docs unreachable during development) – falls back to the imported library | no |
+| Player control (sync on/off, master hand-off, fader start) | ❌ | deliberately not implemented: sending commands to players during a show is a risk the timing use case does not need | – |
 
 ## C – ShowKontrol
 
@@ -93,6 +96,28 @@ the most important open item** (see ROADMAP).
 | Firing log, test-fire | ✅ |
 | Latency compensation per output | ✅ |
 
+## I – Track-aware show control (Beat Link Trigger feature set, built in)
+
+SYNC CORE covers the important Beat Link Trigger functions itself, so BLT does
+not have to run alongside it.
+
+| Beat Link Trigger function | SYNC CORE | Status | Notes |
+|---|---|---|---|
+| Player status window (track, BPM, pitch, beat, master, on-air) | Players tab | 🧪 | |
+| Waveform + playhead + cue/phrase overview per player | Players tab | 🧪 | preview waveform (400 columns), no scrolling detail waveform |
+| Track metadata from the players | `sc-djlink::dbserver` | 🧪 | |
+| Metadata without querying players (archive / USB import) | `sc-rekordbox` import | 🟡 | `export.pdb` (real fixtures) + ANLZ `.DAT/.EXT` (synthetic test files only); Device Library Plus (`exportLibrary.db`) not supported |
+| Show: cues bound to beat ranges of specific tracks | `sc-show` + Show tab | ✅ | entered / started / beat / ended / exited, player filter any / master / on-air / player n; end-to-end test with simulated player + mock dbserver |
+| Phrase triggers (rekordbox phrase analysis) | `sc-show` | ✅ | started / beat / fill / ended per phrase kind; depends on phrase data being available (library or player) |
+| Track triggers (loaded / started / stopped / unloaded) | `sc-show` | ✅ | match any / signature / title / artist / genre |
+| Track matching across re-exports | signature artist + title + duration (±1 s) | ✅ | not rekordbox IDs, which change per export |
+| Outputs: MIDI, OSC, DMX (Art-Net/sACN) | shared trigger actions | ✅ | templates: track_title, track_artist, track_beat, player_number, player_bpm, phrase_kind, cue_name |
+| Expressions / scripting (Clojure in BLT) | – | ❌ | templated arguments and filters instead; no user code in the real-time path |
+| Ableton Link | – | ❌ | all mature implementations are GPL; needs a licence decision |
+| Carabiner / MIDI clock out / tempo to lighting | existing generators | ✅ | MIDI clock, OSC tempo, DMX beat channels (section E/F) |
+| Firing ahead of the beat (lookahead per cue) | – | ❌ | show events fire when the beat packet arrives (+ output latency compensation) |
+| Player control (sync, master, fader start) | – | ❌ | deliberately not implemented |
+
 ## H – User interface
 
 | Feature | Status | Notes |
@@ -101,6 +126,8 @@ the most important open item** (see ROADMAP).
 | Big BPM, bar.beat.16th, beat lights, phase bars | ✅ | |
 | Waveform, spectrum, band onset meters | ✅ | |
 | Devices, sources, DJ Link players, outputs (arming), triggers, settings, log, metrics | ✅ | |
+| Players window (per player: track, waveform, phrases, cues, playhead, active show cues) | 🧪 | verified in the browser mock and against the CLI simulator; no real players |
+| Show editor (library import, track search, click-to-range cues, phrase/track triggers, JSON edit) | 🟡 | form builder for single OSC/MIDI/DMX actions; complex actions via JSON |
 | Visual trigger-rule editor | 🟡 | toggle/test + JSON editor; no form-based condition/action builder yet |
 | Global hotkeys, MIDI-controller mapping for the UI | ❌ | in-window keys only (Space/B/D) |
 

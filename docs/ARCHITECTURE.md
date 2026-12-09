@@ -135,6 +135,30 @@ DMX outputs keep a 512-slot universe, send on change and refresh at ≥ 1 Hz.
 | DJ Link / TCNet / MIDI forwarders | yes | only forward into bounded channels |
 | UI (Tauri) | yes | polls status (20 Hz) and clock (25 Hz) |
 
+## Track-aware show control (`sc-track`, `sc-rekordbox`, `sc-show`)
+
+```
+CDJ status (announce) ──▶ DjLinkState: loaded track, beat number, pitch, on-air
+        │ track changed                                          │ every core tick
+        ▼                                                        ▼
+sc-tracks thread: dbserver client per player IP ──▶ TrackData ──▶ ShowEngine.update(players)
+  (metadata, grid, cues, waveform, phrases;          │ enrich from Library     │ ShowFired + Actions
+   exponential retry, max 6 attempts)                 │ (imported USB export)   ▼
+                                                                    trigger actions → OutputManager
+```
+
+* Track data is fetched off the core thread; the core only receives finished
+  `TrackData` (boxed message) and never blocks on TCP.
+* The track beat is estimated between status packets: +1 on each beat packet
+  from the player, corrected by status packets, tolerant to a status packet
+  that lags one beat behind.
+* The show engine is evaluated only when a player's input fingerprint changes
+  (track, beat, play state, on-air, master), so it costs nothing between beats.
+* A jump of more than one beat (needle search, hot cue) fires
+  entered/exited but no beat events.
+* Tracks are identified by a signature (artist, title, duration) so show cues
+  survive re-exports and work across USB sticks.
+
 ## Configuration and persistence
 
 `EngineConfig` (JSON, `schema` = 1) is validated on load: unique output ids,
