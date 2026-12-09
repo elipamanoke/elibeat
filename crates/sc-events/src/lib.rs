@@ -88,10 +88,33 @@ impl Default for TriggerEngineConfig {
     }
 }
 
-/// Clock-derived values for argument templates.
-fn template_value(v: &ArgValue, s: &ClockSnapshot, beat: i64, bpb: i64) -> OscArg {
+/// Per-player values for templates of show triggers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlayerCtx {
+    pub player: u8,
+    pub title: String,
+    pub artist: String,
+    pub track_beat: u32,
+    pub bpm: f64,
+    pub phrase: String,
+    pub cue: String,
+}
+
+thread_local! {
+    static NO_PLAYER: PlayerCtx = PlayerCtx::default();
+}
+
+/// Clock- and player-derived values for argument templates.
+fn template_value_p(v: &ArgValue, s: &ClockSnapshot, beat: i64, bpb: i64, p: &PlayerCtx) -> OscArg {
     let bib = beat.rem_euclid(bpb);
     match v {
+        ArgValue::PlayerNumber => OscArg::Int(p.player as i32),
+        ArgValue::TrackTitle => OscArg::Str(p.title.clone()),
+        ArgValue::TrackArtist => OscArg::Str(p.artist.clone()),
+        ArgValue::TrackBeat => OscArg::Int(p.track_beat as i32),
+        ArgValue::PlayerBpm => OscArg::Float(p.bpm as f32),
+        ArgValue::PhraseKind => OscArg::Str(p.phrase.clone()),
+        ArgValue::CueName => OscArg::Str(p.cue.clone()),
         ArgValue::Int(i) => OscArg::Int(*i),
         ArgValue::Float(f) => OscArg::Float(*f),
         ArgValue::Str(x) => OscArg::Str(x.clone()),
@@ -152,7 +175,22 @@ fn expand(
     rule_id: &str,
     out: &mut Vec<Scheduled>,
 ) {
+    NO_PLAYER.with(|p| expand_with(a, s, beat, t, rule_id, p, out))
+}
+
+/// Expand one action with player context (show triggers).
+pub fn expand_with(
+    a: &Action,
+    s: &ClockSnapshot,
+    beat: i64,
+    t: MonoNs,
+    rule_id: &str,
+    p: &PlayerCtx,
+    out: &mut Vec<Scheduled>,
+) {
     let bpb = s.beats_per_bar.max(1) as i64;
+    let template_value =
+        |v: &ArgValue, s: &ClockSnapshot, beat: i64, bpb: i64| template_value_p(v, s, beat, bpb, p);
     let mut put = |output: &str, due: MonoNs, msg: OutMsg| {
         out.push(Scheduled {
             output: output.to_string(),

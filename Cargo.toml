@@ -9,6 +9,8 @@ members = [
     "crates/sc-sync",
     "crates/sc-audio-io",
     "crates/sc-track",
+    "crates/sc-rekordbox",
+    "crates/sc-show",
     "crates/sc-djlink",
     "crates/sc-showkontrol",
     "crates/sc-output",
@@ -38,6 +40,8 @@ sc-clock = { path = "crates/sc-clock" }
 sc-sync = { path = "crates/sc-sync" }
 sc-audio-io = { path = "crates/sc-audio-io", default-features = false }
 sc-track = { path = "crates/sc-track" }
+sc-rekordbox = { path = "crates/sc-rekordbox" }
+sc-show = { path = "crates/sc-show" }
 sc-djlink = { path = "crates/sc-djlink" }
 sc-showkontrol = { path = "crates/sc-showkontrol" }
 sc-output = { path = "crates/sc-output", default-features = false }
@@ -64,6 +68,7 @@ thiserror = "2"
 socket2 = { version = "0.6", features = ["all"] }
 if-addrs = "0.13"
 tcnet = "0.1.2"
+rekordbox-pdb = "0.1"
 
 [profile.release]
 lto = "thin"

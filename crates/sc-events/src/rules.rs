@@ -100,6 +100,19 @@ pub enum ArgValue {
     /// 1-based.
     BarNumber,
     Confidence,
+    /// Show triggers: player number (0 outside show triggers).
+    PlayerNumber,
+    /// Show triggers: title of the player's track.
+    TrackTitle,
+    TrackArtist,
+    /// Show triggers: beat number within the track (from 1).
+    TrackBeat,
+    /// Show triggers: the player's effective BPM.
+    PlayerBpm,
+    /// Show triggers: current phrase kind ("intro", "chorus", …).
+    PhraseKind,
+    /// Show triggers: name of the show cue / trigger that fired.
+    CueName,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

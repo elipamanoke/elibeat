@@ -323,7 +323,7 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
     let mut heap: BinaryHeap<Reverse<(MonoNs, u64)>> = BinaryHeap::new();
     let mut pending: std::collections::HashMap<u64, OutMsg> = std::collections::HashMap::new();
     let mut buf = Vec::with_capacity(700);
-    let mut midi_buf = Vec::with_capacity(16);
+    let mut midi_buf: Vec<u8> = Vec::with_capacity(16);
     let mut sink = Sink::None;
     let mut dmx: Option<Dmx> = None;
     let mut next_retry: MonoNs = 0;
