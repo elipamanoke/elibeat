@@ -1,0 +1,11 @@
+[package]
+name = "sc-testgen"
+description = "Deterministic synthetic electronic-music generator with ground truth, and beat-tracking evaluation metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+hound = { workspace = true }

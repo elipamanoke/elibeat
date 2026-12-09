@@ -1,0 +1,15 @@
+[package]
+name = "sc-dsp"
+description = "SYNC CORE real-time audio analysis: onsets, tempo, beat phase, downbeat, sections"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+realfft = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+sc-testgen = { workspace = true }

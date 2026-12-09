@@ -1,0 +1,10 @@
+[package]
+name = "sc-time"
+description = "SYNC CORE monotonic time base and precise sleeping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
