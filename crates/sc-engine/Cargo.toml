@@ -12,7 +12,7 @@ device = ["sc-audio-io/device"]
 asio = ["sc-audio-io/asio"]
 jack = ["sc-audio-io/jack"]
 midi = ["dep:midir", "sc-output/midi"]
-tcnet = ["sc-showkontrol/tcnet"]
+tcnet = ["dep:sc-showkontrol", "sc-showkontrol/tcnet"]
 
 [dependencies]
 sc-types = { workspace = true }
@@ -23,10 +23,9 @@ sc-clock = { workspace = true }
 sc-sync = { workspace = true }
 sc-audio-io = { workspace = true }
 sc-djlink = { workspace = true }
-sc-showkontrol = { workspace = true }
+sc-showkontrol = { workspace = true, optional = true }
 sc-output = { workspace = true }
 sc-events = { workspace = true }
-sc-adapters = { workspace = true }
 sc-track = { workspace = true }
 sc-rekordbox = { workspace = true }
 sc-show = { workspace = true }

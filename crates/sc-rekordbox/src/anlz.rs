@@ -200,8 +200,10 @@ pub fn phrase_code(mood: PhraseMood, kind: &str) -> u16 {
 
 fn utf16be(b: &[u8]) -> String {
     let mut u: Vec<u16> = b
-        .chunks_exact(2)
-        .map(|p| u16::from_be_bytes([p[0], p[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| u16::from_be_bytes(*p))
         .collect();
     while u.last() == Some(&0) {
         u.pop();
@@ -218,7 +220,9 @@ fn parse_pqtz(body: &[u8]) -> Option<BeatGrid> {
     let n = be32(body, 8)? as usize;
     let entries = body.get(12..12 + n.checked_mul(8)?)?;
     let beats: Vec<GridBeat> = entries
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|e| GridBeat {
             beat_in_bar: u16::from_be_bytes([e[0], e[1]]) as u8,
             tempo_x100: u16::from_be_bytes([e[2], e[3]]),

@@ -28,8 +28,6 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.88"
-authors = ["SYNC CORE contributors"]
-repository = "https://github.com/elipamanoke/elibeat"
 
 [workspace.dependencies]
 sc-types = { path = "crates/sc-types" }
@@ -55,7 +53,6 @@ rtrb = "0.4"
 rosc = "0.11"
 midir = "0.11"
 hound = "3.5"
-arc-swap = "1.7"
 crossbeam-channel = "0.5"
 parking_lot = "0.12"
 clap = { version = "4.5", features = ["derive"] }

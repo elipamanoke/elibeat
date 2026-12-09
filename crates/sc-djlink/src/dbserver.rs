@@ -213,7 +213,9 @@ impl<'a> Cursor<'a> {
                 }
                 let bytes = self.take(chars * 2)?;
                 let mut units: Vec<u16> = bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|p| u16::from_be_bytes([p[0], p[1]]))
                     .collect();
                 // The count includes the terminator; real players do not
@@ -398,7 +400,9 @@ pub fn meta_from_items(rekordbox_id: u32, items: &[MenuItem]) -> TrackMeta {
 pub fn parse_beat_grid(blob: &[u8]) -> Option<BeatGrid> {
     let body = blob.get(20..)?;
     let beats: Vec<GridBeat> = body
-        .chunks_exact(16)
+        .as_chunks::<16>()
+        .0
+        .iter()
         .map(|e| GridBeat {
             beat_in_bar: u16::from_le_bytes([e[0], e[1]]) as u8,
             tempo_x100: u16::from_le_bytes([e[2], e[3]]),
@@ -420,7 +424,9 @@ pub fn parse_cue_points(m: &Message) -> Vec<Cue> {
     };
     let times = blobs.get(1).copied().unwrap_or_default();
     records
-        .chunks_exact(0x24)
+        .as_chunks::<0x24>()
+        .0
+        .iter()
         .enumerate()
         .map(|(i, r)| {
             let hot = u16::from_le_bytes([r[2], r[3]]);
@@ -456,7 +462,7 @@ pub fn parse_waveform_preview(blob: &[u8]) -> Option<WaveformPreview> {
         return None;
     }
     let mut w = WaveformPreview::default();
-    for p in blob[..800].chunks_exact(2) {
+    for p in blob[..800].as_chunks::<2>().0 {
         w.heights.push(p[0] & 0x1f);
         w.whiteness.push(p[1] & 0x07);
     }
