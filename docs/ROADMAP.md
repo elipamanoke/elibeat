@@ -13,7 +13,7 @@
 | 7 | ShowKontrol/TCNet, MIDI clock/MTC input, engine runtime, CLI | done (TCNet simulated) |
 | 8 | Desktop UI (Tauri + React) | done (Linux build verified) |
 | 8b | Track-aware show control (BLT feature set): dbserver metadata, rekordbox import, show engine, Players/Show UI | done (simulated) |
-| 9 | Field validation with real equipment, packaging, soak tests | **open** |
+| 9 | Field validation with real equipment, packaging, soak tests | **open** (installers via CI done) |
 
 ## Next steps (priority order)
 
@@ -34,7 +34,7 @@
 2. Kick/sub-bass classification (STATUS 🟡): a dedicated transient detector on
    the low band (envelope slope + spectral centroid of the attack).
 3. Form-based trigger editor in the UI; MIDI-controller mapping for tap/arm.
-4. Windows/macOS installers (`tauri build`), code signing; ASIO build docs.
+4. ~~Windows/macOS installers~~ done via GitHub Actions (`release.yml`, unsigned); open: code signing (Apple Developer account, Windows certificate), ASIO build with SDK licence.
 5. Art-Net timecode / LTC output; MTC as position source for timecode shows.
 6. Soak test harness (hours, CPU-stress, network loss injection) in CI.
 7. Supervisor process that restarts the engine and restores arming state

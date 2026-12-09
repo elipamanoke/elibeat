@@ -122,7 +122,7 @@ not have to run alongside it.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Desktop app (Tauri 2, React 19), dark live UI | ✅ | built and run under Linux/X11 in CI-like conditions with the real engine; Windows/macOS builds not yet produced |
+| Desktop app (Tauri 2, React 19), dark live UI | ✅ | built and run under Linux/X11 with the real engine; Windows/macOS installers built by GitHub Actions (`release.yml`), unsigned, not yet run on a real Windows/Mac show machine |
 | Big BPM, bar.beat.16th, beat lights, phase bars | ✅ | |
 | Waveform, spectrum, band onset meters | ✅ | |
 | Devices, sources, DJ Link players, outputs (arming), triggers, settings, log, metrics | ✅ | |

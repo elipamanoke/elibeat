@@ -10,6 +10,52 @@
 | macOS | Xcode command line tools |
 | Windows | MSVC build tools; WebView2 (preinstalled on Windows 10/11) |
 
+## Ready-made installers (GitHub Actions)
+
+`.github/workflows/release.yml` builds everything on GitHub's Windows, macOS
+and Linux machines – no local toolchain needed:
+
+| Platform | Files |
+|---|---|
+| Windows 10/11 x64 | `SYNC CORE_x.y.z_x64-setup.exe` (NSIS, installs per user, no admin) and `SYNC CORE_x.y.z_x64_en-US.msi` |
+| macOS 11+ (Apple Silicon and Intel) | `SYNC CORE_x.y.z_universal.dmg` |
+| Linux x64 | `.deb` and `.AppImage` |
+| CLI | `sync-core-cli-<platform>.zip/.tar.gz` (Windows x64, macOS arm64/x64, Linux x64) |
+
+* **Test build:** GitHub → Actions → *Release* → *Run workflow*. The files
+  appear as artifacts of that run (download as zip).
+* **Release:** set the version in `apps/desktop/src-tauri/tauri.conf.json`,
+  then push a tag `v<version>` (e.g. `git tag v0.1.0 && git push origin v0.1.0`).
+  The workflow creates a **draft** pre-release with all files; publish it on
+  GitHub when you are happy with it.
+* Installers include live ShowKontrol/TCNet support (`tcnet` feature). ASIO
+  is **not** included, see below.
+
+**Unsigned builds.** Without signing certificates the operating systems warn:
+
+* Windows SmartScreen: *More info → Run anyway*.
+* macOS Gatekeeper: right-click the app → *Open* the first time, or
+  `xattr -dr com.apple.quarantine "/Applications/SYNC CORE.app"`.
+
+For signed/notarized macOS builds add the repository secrets
+`APPLE_CERTIFICATE` (base64 .p12), `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, and for notarization `APPLE_ID`, `APPLE_PASSWORD`
+(app-specific password), `APPLE_TEAM_ID` (needs an Apple Developer account).
+Windows signing (an OV/EV certificate or Azure Trusted Signing) is not wired
+up yet.
+
+**macOS permissions.** On first use of a live audio input macOS asks for
+microphone access; DJ Link and Art-Net need *Allow incoming connections* in
+the firewall prompt. Windows Defender Firewall asks the same on first start.
+
+**ASIO (Windows).** The default Windows build uses WASAPI, which works with
+every interface at low latency in exclusive/shared mode. ASIO needs
+Steinberg's ASIO SDK, whose licence must be accepted (and, for distributed
+binaries, agreed with Steinberg); it is therefore not part of the automated
+installers. To build with ASIO yourself: install LLVM (`winget install
+LLVM.LLVM`), download and unpack the ASIO SDK, set `CPAL_ASIO_DIR` to it, then
+`npx tauri build -- --features asio` in `apps/desktop`.
+
 ## Engine and CLI
 
 ```bash
