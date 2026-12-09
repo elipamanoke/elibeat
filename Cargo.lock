@@ -104,11 +104,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sc-clock"
+version = "0.1.0"
+dependencies = [
+ "sc-types",
+ "serde",
+]
+
+[[package]]
 name = "sc-dsp"
 version = "0.1.0"
 dependencies = [
  "realfft",
  "sc-testgen",
+ "sc-types",
+ "serde",
+]
+
+[[package]]
+name = "sc-sync"
+version = "0.1.0"
+dependencies = [
+ "sc-clock",
  "sc-types",
  "serde",
 ]

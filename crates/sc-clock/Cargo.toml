@@ -1,0 +1,11 @@
+[package]
+name = "sc-clock"
+description = "SYNC CORE master musical clock: phase-continuous beat model with slewed corrections"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+serde = { workspace = true }
