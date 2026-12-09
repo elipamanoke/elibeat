@@ -10,7 +10,7 @@ members = [
     "crates/sc-audio-io",
     "crates/sc-djlink",
 #    "crates/sc-showkontrol",
-#    "crates/sc-output",
+    "crates/sc-output",
 #    "crates/sc-events",
 #    "crates/sc-adapters",
 #    "crates/sc-engine",
