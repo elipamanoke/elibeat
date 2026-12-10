@@ -83,6 +83,16 @@ pub fn sleep_until_precise(deadline: MonoNs, spin_margin: Duration) {
     }
 }
 
+/// How late a blocking OS wait (channel or condition-variable timeout) may
+/// wake on this platform: callers stop blocking this long before a deadline
+/// and finish with [`sleep_until_precise`]. Windows waits follow the 1 ms
+/// system tick set by [`init_timing`] and can end up to ~2 ms late.
+pub const WAIT_SLACK: Duration = if cfg!(windows) {
+    Duration::from_micros(2500)
+} else {
+    Duration::from_micros(1000)
+};
+
 /// How long it is safe to block in one OS wait (sleep, channel or socket
 /// timeout) when `left` remains before the moment the caller must be awake.
 ///

@@ -37,7 +37,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --workspace --no-fail-fast -- --nocapture
+        # One test at a time: timing tests must not compete for the 3-4 cores of a CI machine.
+        run: cargo test --workspace --no-fail-fast -- --nocapture --test-threads=1
 
   desktop:
     name: desktop app (${{ matrix.os }})

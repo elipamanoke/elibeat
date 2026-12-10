@@ -320,7 +320,7 @@ fn flush_dmx(sink: &Sink, d: &mut Dmx, buf: &mut Vec<u8>, now: MonoNs) -> std::i
 fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: MonoNs) {
     sc_time::set_timing_thread();
     let latency = (cfg.latency_ms * 1e6) as MonoNs;
-    let spin = Duration::from_micros(1000);
+    let spin = sc_time::WAIT_SLACK;
     let mut heap: BinaryHeap<Reverse<(MonoNs, u64)>> = BinaryHeap::new();
     let mut pending: std::collections::HashMap<u64, OutMsg> = std::collections::HashMap::new();
     let mut buf = Vec::with_capacity(700);
@@ -389,7 +389,8 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
             let Some(msg) = pending.remove(&seq) else {
                 continue;
             };
-            sc_time::sleep_until_precise(send_at, spin);
+            // std sleeps are high-resolution on every platform; only the final 1 ms spins.
+            sc_time::sleep_until_precise(send_at, Duration::from_micros(1000));
             let t = sc_time::now_ns();
             if t - send_at > max_late {
                 sh.dropped_late.fetch_add(1, Ordering::Relaxed);
