@@ -447,3 +447,53 @@ fn a_profile_survives_the_round_trip_to_disk() {
     assert_eq!(p, back);
     assert_eq!(back.fixtures.len(), 17);
 }
+
+#[test]
+fn loading_a_new_advanced_output_keeps_the_room_and_the_lamps() {
+    // What the desktop app does when a different preset is loaded: slices come
+    // from the file, but the room was measured once and the lamps hang where
+    // they hang, so neither is thrown away.
+    let mut before = placed_map();
+    before.add_fixture_line(&FixtureLine::new(
+        "Wash",
+        Vec3::new(2.0, 4.0, 3.6),
+        Vec3::new(10.0, 4.0, 3.6),
+        4,
+        1,
+        1,
+        6,
+    ));
+
+    let ao = AdvancedOutput::parse(KOSMOS).unwrap();
+    let mut next = StageMap::from_advanced_output(&ao);
+    next.room = before.room;
+    for e in before.elements.iter().filter(|e| e.screen_name().is_none()) {
+        next.elements.push(e.clone());
+    }
+    for g in &before.groups {
+        if next.group(&g.name).is_none() {
+            next.groups.push(g.clone());
+        }
+    }
+    next.apply_auto_groups();
+
+    assert_eq!(next.room, Some(ROOM));
+    assert_eq!(
+        next.elements
+            .iter()
+            .filter(|e| e.screen_name().is_none())
+            .count(),
+        4
+    );
+    // The slices are fresh from the file, so they are unplaced until a profile
+    // is applied: nothing is silently carried over that might have moved.
+    assert!(
+        next.elements
+            .iter()
+            .filter(|e| e.screen_name().is_some())
+            .all(|e| !e.placement.is_placed())
+    );
+    // Groups are not duplicated by the auto pass.
+    let names: Vec<&str> = next.groups.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names, vec!["Bühne", "links", "mitte", "rechts"]);
+}

@@ -247,6 +247,10 @@ pub struct StageMap {
     pub room: Option<Room>,
     pub elements: Vec<Element>,
     pub groups: Vec<Group>,
+    /// Chases written for this setup. They belong to the rig rather than to a
+    /// single night, which is why they travel with it into a profile.
+    #[serde(default)]
+    pub patterns: Vec<crate::pattern::Pattern>,
     /// Name of the Advanced Output preset this was read from, for the UI.
     pub source: Option<String>,
 }
@@ -270,6 +274,7 @@ impl StageMap {
             room: None,
             elements,
             groups: Vec::new(),
+            patterns: Vec::new(),
             source: ao.preset_name.clone(),
         }
     }

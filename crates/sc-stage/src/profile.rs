@@ -65,7 +65,7 @@ pub struct StageProfile {
 
 /// What [`StageProfile::apply`] did, so the UI can say what is missing instead
 /// of quietly running a half-placed stage.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ApplyReport {
     /// Placements that found their element.
     pub placed: Vec<ElementId>,
@@ -75,6 +75,8 @@ pub struct ApplyReport {
     pub left_unplaced: Vec<ElementId>,
     pub fixtures_added: usize,
     pub groups_added: usize,
+    #[serde(default)]
+    pub patterns_added: usize,
 }
 
 impl ApplyReport {
@@ -128,7 +130,7 @@ impl StageProfile {
             room: map.room,
             placements,
             groups: map.groups.clone(),
-            patterns: Vec::new(),
+            patterns: map.patterns.clone(),
             fixtures,
         }
     }
@@ -172,6 +174,13 @@ impl StageProfile {
             if map.group(&g.name).is_none() {
                 map.groups.push(g.clone());
                 report.groups_added += 1;
+            }
+        }
+
+        for p in &self.patterns {
+            if !map.patterns.iter().any(|q| q.id == p.id) {
+                map.patterns.push(p.clone());
+                report.patterns_added += 1;
             }
         }
 

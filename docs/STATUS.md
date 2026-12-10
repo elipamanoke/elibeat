@@ -122,8 +122,9 @@ the file format and why there is no API for it.
 | Stage profiles for an event series (save and reload a setup) | ✅ | reattaches by id, then label, then screen name, because Resolume renumbers ids on every rebuild; lamps are owned by the profile; unmatched entries are reported, not dropped | – |
 | Fixture import/export (MVR, which MagicQ and other visualisers read) | ❌ | the exchange format is settled, the importer is not written | – |
 | Looks (per-slice content placement, StageFlow-style) | ❌ | needs the render side, i.e. the Resolume plugin | – |
-| Stage tab in the desktop app (slice map, grouping, step grid) | ❌ | | – |
-| Driving patterns from the clock into outputs | ❌ | engine wiring still to come | – |
+| Stage tab in the desktop app (slice map, room plan, placement, groups, step grid, profiles) | 🟡 | built and checked in the browser simulation against the real club preset (screenshot review); not yet run in the Tauri shell with the engine | no |
+| Live step indicator in the grid (driven by the engine clock) | ✅ | display only; nothing is sent | – |
+| Driving patterns from the clock into outputs | ❌ | engine wiring still to come: the Stage tab edits geometry and naming, it sends nothing | – |
 | Resolume plugin (per-slice masking and content placement, speed/delay as plugin parameters) | ❌ | native FFGL work, buildable and verifiable only against a real Arena install | – |
 
 ## I – Track-aware show control (Beat Link Trigger feature set, built in)
@@ -157,6 +158,7 @@ not have to run alongside it.
 | Waveform, spectrum, band onset meters | ✅ | |
 | Devices, sources, DJ Link players, outputs (arming), triggers, settings, log, metrics | ✅ | |
 | Players window (per player: track, waveform, phrases, cues, playhead, active show cues) | 🧪 | verified in the browser mock and against the CLI simulator; no real players |
+| Stage tab (Advanced Output picker, slice map, room plan, placement, groups, patterns, profiles) | 🟡 | browser simulation only so far; see § J |
 | Show editor (library import, track search, click-to-range cues, phrase/track triggers, JSON edit) | 🟡 | form builder for single OSC/MIDI/DMX actions; complex actions via JSON |
 | Visual trigger-rule editor | 🟡 | toggle/test + JSON editor; no form-based condition/action builder yet |
 | Global hotkeys, MIDI-controller mapping for the UI | ❌ | in-window keys only (Space/B/D) |

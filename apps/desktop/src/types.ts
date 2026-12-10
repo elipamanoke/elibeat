@@ -337,3 +337,174 @@ export type Command =
   | { cmd: "test_rule"; arg: string }
   | { cmd: "clock_stop" }
   | { cmd: "clock_resume" };
+
+// ----------------------------------------------------------------- stage ----
+// Mirrors `sc-stage`: the rig standing tonight. Slices come from Resolume's
+// Advanced Output file, lamps are placed by hand, groups name parts of the
+// stage, patterns are chases in musical time.
+
+export interface Vec3 { x: number; y: number; z: number }
+export interface Point2 { x: number; y: number }
+export interface StageRect { x: number; y: number; w: number; h: number }
+
+export type Placement =
+  | { placement: "unplaced" }
+  | { placement: "point"; at: Vec3 }
+  | { placement: "surface"; from: Point2; to: Point2; z_bottom: number; z_top: number };
+
+export type ElementKind =
+  | { kind: "video_slice"; screen_name: string; physical: boolean; warped: boolean }
+  | { kind: "fixture"; universe: number; address: number; channels: number };
+
+export interface StageElement {
+  id: string;
+  label: string;
+  kind: ElementKind;
+  /** Region of the composition canvas, in pixels. Empty for a lamp. */
+  bounds: StageRect;
+  placement: Placement;
+  latency_ms: number;
+  enabled: boolean;
+}
+
+export type Selector =
+  | { by: "screen_name"; name: string }
+  | { by: "label_contains"; text: string }
+  | { by: "region"; rect: StageRect }
+  | { by: "region_overlap"; rect: StageRect }
+  | { by: "ids"; ids: string[] }
+  | { by: "physical" }
+  | { by: "any" };
+
+export const GROUP_ORDERS = [
+  "left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top",
+  "front_to_back", "back_to_front", "around", "file_order",
+] as const;
+export type GroupOrder = (typeof GROUP_ORDERS)[number];
+
+export interface StageGroup { name: string; selector: Selector; order: GroupOrder; cyclic: boolean }
+
+/** Room box in metres: x across, y into the depth, z up from the floor. */
+export interface Room { width: number; depth: number; height: number }
+
+export type StepUnit =
+  | { unit: "bar"; count: number }
+  | { unit: "beat"; count: number }
+  | { unit: "subdivision"; per_beat: number };
+
+export type StageTarget = { target: "element"; id: string } | { target: "group"; name: string };
+export interface Step { targets: StageTarget[]; level: number }
+export type PatternDirection = "forward" | "backward" | "ping_pong";
+export interface Pattern {
+  id: string;
+  name: string;
+  step_unit: StepUnit;
+  steps: Step[];
+  direction: PatternDirection;
+  speed: number;
+  delay_ms: number;
+}
+
+export interface StageMap {
+  canvas: [number, number] | null;
+  room: Room | null;
+  elements: StageElement[];
+  groups: StageGroup[];
+  patterns: Pattern[];
+  source: string | null;
+}
+
+export interface StageFile { name: string; path: string; live: boolean }
+
+export interface ApplyReport {
+  placed: string[];
+  unmatched: { match: string; name?: string; label?: string; id?: string }[];
+  left_unplaced: string[];
+  fixtures_added: number;
+  groups_added: number;
+  patterns_added: number;
+}
+
+export const EMPTY_STAGE: StageMap = { canvas: null, room: null, elements: [], groups: [], patterns: [], source: null };
+
+export const screenOf = (e: StageElement) => (e.kind.kind === "video_slice" ? e.kind.screen_name : null);
+export const isPhysical = (e: StageElement) => (e.kind.kind === "video_slice" ? e.kind.physical : true);
+export const isPlaced = (e: StageElement) => e.placement.placement !== "unplaced";
+
+/** Mid-point in the room, if the element has been placed. */
+export function roomCenter(e: StageElement): Vec3 | null {
+  const p = e.placement;
+  if (p.placement === "point") return p.at;
+  if (p.placement === "surface")
+    return { x: (p.from.x + p.to.x) / 2, y: (p.from.y + p.to.y) / 2, z: (p.z_bottom + p.z_top) / 2 };
+  return null;
+}
+
+/** Members of a group, in its own order. Mirrors `StageMap::members`. */
+export function groupMembers(map: StageMap, g: StageGroup): StageElement[] {
+  const matches = (e: StageElement): boolean => {
+    switch (g.selector.by) {
+      case "screen_name": return screenOf(e) === g.selector.name;
+      case "label_contains": return e.label.toLowerCase().includes(g.selector.text.toLowerCase());
+      case "region": {
+        const c = { x: e.bounds.x + e.bounds.w / 2, y: e.bounds.y + e.bounds.h / 2 };
+        const r = g.selector.rect;
+        const rc = roomCenter(e);
+        const p = rc ? { x: rc.x, y: rc.y } : c;
+        return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+      }
+      case "region_overlap": {
+        const r = g.selector.rect;
+        return e.bounds.x < r.x + r.w && r.x < e.bounds.x + e.bounds.w && e.bounds.y < r.y + r.h && r.y < e.bounds.y + e.bounds.h;
+      }
+      case "ids": return g.selector.ids.includes(e.id);
+      case "physical": return isPhysical(e);
+      case "any": return true;
+    }
+  };
+  const key = (e: StageElement) => {
+    const rc = roomCenter(e);
+    const cx = rc ? rc.x : e.bounds.x + e.bounds.w / 2;
+    const cy = rc ? rc.y : e.bounds.y + e.bounds.h / 2;
+    const cz = rc ? rc.z : 0;
+    return { cx, cy, cz, placed: rc !== null };
+  };
+  const m = map.elements.filter((e) => e.enabled && matches(e));
+  const by = (f: (e: StageElement) => number) => [...m].sort((a, b) => f(a) - f(b));
+  switch (g.order) {
+    case "file_order": return m;
+    case "left_to_right": return by((e) => key(e).cx);
+    case "right_to_left": return by((e) => -key(e).cx);
+    case "top_to_bottom": return by((e) => (key(e).placed ? -key(e).cz : key(e).cy));
+    case "bottom_to_top": return by((e) => (key(e).placed ? key(e).cz : -key(e).cy));
+    case "front_to_back": return by((e) => (key(e).placed ? key(e).cy : -Infinity));
+    case "back_to_front": return by((e) => (key(e).placed ? -key(e).cy : Infinity));
+    case "around": {
+      const placed = m.map(key).filter((k) => k.placed);
+      const cx = placed.length ? placed.reduce((s, k) => s + k.cx, 0) / placed.length : 0;
+      const cy = placed.length ? placed.reduce((s, k) => s + k.cy, 0) / placed.length : 0;
+      return by((e) => {
+        const k = key(e);
+        const a = Math.atan2(k.cx - cx, -(k.cy - cy));
+        return a < 0 ? a + Math.PI * 2 : a;
+      });
+    }
+  }
+}
+
+/** Which step of a pattern is due at `beats`. Mirrors `Pattern::step_at`. */
+export function stepAt(p: Pattern, beats: number, beatsPerBar = 4): number | null {
+  if (!p.steps.length) return null;
+  const unit = p.step_unit;
+  const stepBeats = unit.unit === "bar" ? unit.count * beatsPerBar : unit.unit === "beat" ? unit.count : 1 / (unit.per_beat || 1);
+  const per = stepBeats / Math.max(p.speed, 1e-9);
+  if (per <= 0) return null;
+  const raw = Math.floor(beats / per);
+  const n = p.steps.length;
+  const mod = ((raw % n) + n) % n;
+  if (p.direction === "forward") return mod;
+  if (p.direction === "backward") return n - 1 - mod;
+  const span = Math.max(2 * n - 2, 1);
+  const q = ((raw % span) + span) % span;
+  return q < n ? q : span - q;
+}

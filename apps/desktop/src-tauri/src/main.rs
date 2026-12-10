@@ -14,6 +14,13 @@ use tauri::{Manager, State};
 struct AppState {
     engine: Mutex<Option<Engine>>,
     config_path: PathBuf,
+    /// The rig standing right now: slices read from Resolume, lamps placed by
+    /// hand, groups and the room. Edited in the Stage tab, saved as a profile.
+    stage: Mutex<sc_stage::StageMap>,
+    /// Where stage profiles are kept, one JSON file per profile.
+    profile_dir: PathBuf,
+    /// The user's documents folder, searched for Resolume's own files.
+    documents: Option<PathBuf>,
 }
 
 type R<T> = Result<T, String>;
@@ -141,6 +148,162 @@ fn save_show(st: State<AppState>, show: sc_show::Show) -> R<()> {
     Ok(())
 }
 
+// ------------------------------------------------------------- stage ----
+// The stage map is UI state, not engine state: it says where things are, and
+// nothing here touches the real-time paths. Patterns get driven from it once
+// the engine side is wired up.
+
+/// A Resolume file worth offering in the file picker.
+#[derive(Serialize)]
+struct StageFile {
+    name: String,
+    path: String,
+    /// True for `Preferences/AdvancedOutput.xml`, which Arena overwrites when
+    /// it quits, so a layout read from it is only valid for this session.
+    live: bool,
+}
+
+#[tauri::command]
+fn stage_get(st: State<AppState>) -> sc_stage::StageMap {
+    st.stage.lock().clone()
+}
+
+/// Replace the stage map (the UI edits placements, groups and the room).
+#[tauri::command]
+fn stage_set(st: State<AppState>, map: sc_stage::StageMap) -> R<()> {
+    *st.stage.lock() = map;
+    Ok(())
+}
+
+/// Read an Advanced Output file and rebuild the stage map from it.
+///
+/// The room and the lamps belong to the venue rather than to Resolume's file,
+/// so they are carried over; slices come from the file and are unplaced until
+/// a profile is applied or they are placed by hand.
+#[tauri::command]
+fn stage_load_file(st: State<AppState>, path: String) -> R<sc_stage::StageMap> {
+    let xml = std::fs::read_to_string(&path).map_err(err)?;
+    let ao = sc_stage::AdvancedOutput::parse(&xml).map_err(err)?;
+    let mut map = sc_stage::StageMap::from_advanced_output(&ao);
+    {
+        let old = st.stage.lock();
+        map.room = old.room;
+        for e in old.elements.iter().filter(|e| e.screen_name().is_none()) {
+            map.elements.push(e.clone());
+        }
+        for g in &old.groups {
+            if map.group(&g.name).is_none() {
+                map.groups.push(g.clone());
+            }
+        }
+    }
+    map.apply_auto_groups();
+    *st.stage.lock() = map.clone();
+    Ok(map)
+}
+
+/// Advanced Output files found in the user's documents folder, so the file
+/// does not have to be hunted down by hand.
+#[tauri::command]
+fn stage_files(st: State<AppState>) -> Vec<StageFile> {
+    let Some(docs) = st.documents.clone() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&docs) else {
+        return out;
+    };
+    // Any "Resolume …" folder: the name carries the version, and older
+    // versions keep presets under a different subfolder name.
+    for dir in entries.flatten().filter(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .to_lowercase()
+            .starts_with("resolume")
+    }) {
+        let base = dir.path();
+        for sub in [
+            base.join("Presets").join("Advanced Output"),
+            base.join("presets").join("screensetup"),
+        ] {
+            if let Ok(files) = std::fs::read_dir(&sub) {
+                for f in files.flatten() {
+                    let p = f.path();
+                    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")) {
+                        out.push(StageFile {
+                            name: p
+                                .file_stem()
+                                .map(|s| s.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                            path: p.to_string_lossy().into_owned(),
+                            live: false,
+                        });
+                    }
+                }
+            }
+        }
+        let live = base.join("Preferences").join("AdvancedOutput.xml");
+        if live.is_file() {
+            out.push(StageFile {
+                name: "AdvancedOutput (live)".into(),
+                path: live.to_string_lossy().into_owned(),
+                live: true,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+#[tauri::command]
+fn stage_profiles(st: State<AppState>) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(files) = std::fs::read_dir(&st.profile_dir) {
+        for f in files.flatten() {
+            let p = f.path();
+            if p.extension().is_some_and(|e| e == "json") {
+                if let Some(s) = p.file_stem() {
+                    out.push(s.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Save the current setup under `name`, for an event series to reuse.
+#[tauri::command]
+fn stage_save_profile(st: State<AppState>, name: String, series: Option<String>) -> R<String> {
+    let map = st.stage.lock().clone();
+    let mut profile = sc_stage::StageProfile::capture(name.as_str(), &map);
+    profile.series = series;
+    std::fs::create_dir_all(&st.profile_dir).map_err(err)?;
+    let path = st.profile_dir.join(format!("{}.json", safe_name(&name)));
+    std::fs::write(&path, profile.to_json().map_err(err)?).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Apply a saved profile to the rig standing now. The report says what could
+/// not be matched instead of leaving it to be noticed during the show.
+#[tauri::command]
+fn stage_load_profile(st: State<AppState>, name: String) -> R<sc_stage::ApplyReport> {
+    let path = st.profile_dir.join(format!("{}.json", safe_name(&name)));
+    let text = std::fs::read_to_string(&path).map_err(err)?;
+    let profile = sc_stage::StageProfile::from_json(&text).map_err(err)?;
+    let mut map = st.stage.lock();
+    Ok(profile.apply(&mut map))
+}
+
+/// Keep profile names usable as file names without surprising the user.
+fn safe_name(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 #[derive(Serialize)]
 struct Devices {
     audio: Vec<sc_audio_io::DeviceInfo>,
@@ -194,6 +357,9 @@ fn main() {
             app.manage(AppState {
                 engine: Mutex::new(Some(engine)),
                 config_path,
+                stage: Mutex::new(sc_stage::StageMap::default()),
+                profile_dir: dir.join("stage-profiles"),
+                documents: app.path().document_dir().ok(),
             });
             Ok(())
         })
@@ -210,7 +376,14 @@ fn main() {
             import_library,
             library_search,
             library_track,
-            save_show
+            save_show,
+            stage_get,
+            stage_set,
+            stage_load_file,
+            stage_files,
+            stage_profiles,
+            stage_save_profile,
+            stage_load_profile
         ])
         .run(tauri::generate_context!())
         .expect("error while running SYNC CORE");
