@@ -590,6 +590,12 @@ fn core_loop(ctx: CoreCtx) {
                 }
                 Ok(Command::SetStage(st)) => {
                     let st = *st;
+                    // The outputs hold and refresh what the old show sent
+                    // last; take it dark before the new one (or none) takes
+                    // over, so a switched-off show leaves no lamp lit.
+                    if let Some(g) = &stage_gen {
+                        g.blackout(now, &mut sched);
+                    }
                     stage_gen = build_stage(&st, &cfg.outputs);
                     log.info(
                         "stage",

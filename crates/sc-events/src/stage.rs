@@ -221,6 +221,15 @@ impl StageGenerator {
         self.player.go(cue, b, s.beats_per_bar.max(1) as f64)
     }
 
+    /// Everything this show drives, dark: every lamp at zero, every slice at
+    /// 0. Send it when the show is switched off or replaced; outputs keep and
+    /// refresh what they were sent last, so without it the lamps would stay
+    /// on the show's last frame.
+    pub fn blackout(&self, now: MonoNs, out: &mut Vec<Scheduled>) {
+        let due = now + (self.outputs.latency_ms.max(0.0) * 1e6) as MonoNs;
+        self.send(&Frame::default(), due, true, out);
+    }
+
     pub fn tick(
         &mut self,
         s: &ClockSnapshot,
@@ -266,10 +275,31 @@ impl StageGenerator {
         let energy = self.energy_override.unwrap_or(energy);
         let frame = self.player.frame(beats, bpb, s.bpm, energy, &self.map);
 
+        let full = now - self.last_full >= 1_000_000_000;
+        if full {
+            self.last_full = now;
+        }
+        let changed = self.send(&frame, due, full, out);
+        for (addr, v) in changed {
+            self.sent_slices.insert(addr, v);
+        }
+        self.last_frame = frame;
+    }
+
+    /// Queue `frame` for the outputs, due at `due`: one DMX message per
+    /// universe, and the slices that differ from what was last sent (all of
+    /// them when `full`). Returns the slices it queued.
+    fn send(
+        &self,
+        frame: &Frame,
+        due: MonoNs,
+        full: bool,
+        out: &mut Vec<Scheduled>,
+    ) -> Vec<(String, f32)> {
         // One message per universe, so each frame leaves as one packet and
         // every fixture in it changes together.
         let mut per_universe: BTreeMap<u16, Vec<DmxRun>> = BTreeMap::new();
-        for w in render_dmx(&frame, &self.map).writes {
+        for w in render_dmx(frame, &self.map).writes {
             per_universe.entry(w.universe).or_default().push(DmxRun {
                 channel: w.channel,
                 values: w.values,
@@ -285,30 +315,26 @@ impl StageGenerator {
                 });
             }
         }
-
+        let mut sent = Vec::new();
         if let Some((output, cfg)) = &self.outputs.slices {
             // OSC only on change, plus a full refresh once a second so a
             // receiver that started late catches up.
-            let full = now - self.last_full >= 1_000_000_000;
-            if full {
-                self.last_full = now;
-            }
-            for (addr, v) in render_slices(&frame, &self.map, cfg) {
+            for (addr, v) in render_slices(frame, &self.map, cfg) {
                 if !full && self.sent_slices.get(&addr) == Some(&v) {
                     continue;
                 }
-                self.sent_slices.insert(addr.clone(), v);
                 out.push(Scheduled {
                     output: output.clone(),
                     due_ns: due,
                     msg: OutMsg::Osc {
-                        address: addr,
+                        address: addr.clone(),
                         args: vec![OscArg::Float(v)],
                     },
                     rule_id: "stage".into(),
                 });
+                sent.push((addr, v));
             }
         }
-        self.last_frame = frame;
+        sent
     }
 }
