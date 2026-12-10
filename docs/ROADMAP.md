@@ -17,6 +17,9 @@
 
 ## Next steps (priority order)
 
+The stage show (stage model, cues, Resolume Lumiverse, desktop panel) keeps
+its own working list in [TODO.md](TODO.md).
+
 1. **Real-equipment test pass** (Phase 9). Checklist:
    * audio: ASIO/WASAPI/CoreAudio interface at 128/256 frames; record a 1-h DJ
      set, annotate beats (or use rekordbox grids exported to text), score with

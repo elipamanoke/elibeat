@@ -100,7 +100,8 @@ the most important open item** (see ROADMAP).
 
 Spatial counterpart to the trigger engine: *where* on the stage something
 happens. See [INTEGRATIONS.md § Resolume Advanced Output](INTEGRATIONS.md) for
-the file format and why there is no API for it.
+the file format and why there is no API for it. Open work and known weak
+points: [TODO.md](TODO.md).
 
 | Feature | Status | Notes | Hardware |
 |---|---|---|---|
