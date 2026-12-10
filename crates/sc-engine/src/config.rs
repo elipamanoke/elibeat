@@ -94,6 +94,34 @@ pub struct GeneratorSettings {
     pub dmx_beat_channel: Option<u16>,
 }
 
+/// The stage show: patterns, looks and cues played on the clock, sent to the
+/// lamps over DMX and to the video slices over OSC.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct StageSettings {
+    pub enabled: bool,
+    /// The rig the show plays on: slices from the Advanced Output, lamps from
+    /// a Lumiverse or placed by hand, and the groups over them.
+    pub map: sc_stage::StageMap,
+    pub show: sc_stage::StageShow,
+    /// Output id per DMX universe the lamps are on.
+    pub dmx_outputs: std::collections::BTreeMap<u16, String>,
+    /// OSC output for the video slices, and how they are addressed.
+    pub slice_output: Option<String>,
+    pub slice_osc: sc_stage::SliceOsc,
+    /// Frames per second sent to the lamps and slices (default 40).
+    pub rate_hz: Option<f64>,
+}
+
+impl StageSettings {
+    /// Every output id this stage show sends to.
+    pub fn outputs(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = self.dmx_outputs.values().map(String::as_str).collect();
+        v.extend(self.slice_output.as_deref());
+        v
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EngineConfig {
@@ -122,6 +150,9 @@ pub struct EngineConfig {
     /// Track-bound show cues, phrase and track triggers.
     #[serde(default)]
     pub show: sc_show::Show,
+    /// Stage show (patterns, looks, cues) for lamps and video slices.
+    #[serde(default)]
+    pub stage: StageSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,6 +194,7 @@ impl Default for EngineConfig {
             metadata: MetadataSettings::default(),
             library_path: None,
             show: sc_show::Show::default(),
+            stage: StageSettings::default(),
         }
     }
 }

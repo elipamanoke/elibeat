@@ -241,9 +241,12 @@ fn element_latency_and_pattern_delay_add_up_to_a_lead_time() {
             .unwrap()
             .lead_ms
     };
-    assert_eq!(lead("links"), 5.0);
-    assert_eq!(lead("mitte"), 23.0); // 5 ms pattern delay + 18 ms signal chain
-    assert_eq!(lead("rechts"), 5.0);
+    // A positive pattern delay fires late (negative lead); a slow signal chain
+    // fires early. mitte: 18 ms earlier for its projector, 5 ms later for the
+    // pattern delay.
+    assert_eq!(lead("links"), -5.0);
+    assert_eq!(lead("mitte"), 13.0);
+    assert_eq!(lead("rechts"), -5.0);
 }
 
 #[test]

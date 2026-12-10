@@ -207,9 +207,19 @@ single rule for exactly this purpose.
   confirms the written file is well formed and that the only added elements are
   the new slices; a generated slice matches an Arena-written one in all 82
   nodes and all attribute *names*, differing only in id, name, start channel,
-  canvas position and instance uuid. **Verification state: no generated file has
-  been loaded into Arena successfully yet** – import on a spare machine, never
-  on the show machine, and check the addresses before a show.
+  canvas position and instance uuid. **Verification state: `add_to_lumiverse`
+  confirmed in Arena 7.29.0 (rev 33052) on 2026-12-10**: two slices added to a
+  hand-made Lumiverse at channels 97 and 145 imported cleanly and sit at those
+  addresses. `inject` (a whole new Lumiverse) remains unconfirmed and crashed
+  twice. Import on a spare machine first, never on the show machine, and check
+  the addresses before a show.
+* **Playing a stage show into Resolume:** the video slices are addressed over
+  OSC with a template the user maps (default `/sync-core/slice/{index}/level`,
+  one float 0..1 per slice, `{id}`, `{label}` and `{screen}` also available).
+  Resolume exposes layers, clips and columns over OSC, but no address for a
+  single Advanced Output slice, so this is **user-mapped**, never presented as
+  a Resolume address. The lamps of a Lumiverse do not need it: SYNC CORE sends
+  them DMX directly (Art-Net/sACN), from the same frame.
 * **Nothing else is written back.** Apart from that one added block, SYNC CORE
   only reads these files.
 

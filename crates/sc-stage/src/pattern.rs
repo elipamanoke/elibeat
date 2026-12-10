@@ -120,8 +120,9 @@ fn one() -> f64 {
 pub struct ActiveElement {
     pub id: ElementId,
     pub level: f32,
-    /// Pattern delay plus this element's own signal-chain latency. Subtract it
-    /// from the step time: a step aimed at a slow output has to leave earlier.
+    /// How much earlier than the grid this element's step has to leave: its
+    /// own signal-chain latency, minus the pattern's delay. A slow output gets
+    /// a positive lead; a delayed pattern a negative one, so it fires late.
     pub lead_ms: f64,
 }
 
@@ -188,7 +189,7 @@ impl Pattern {
                             &mut out,
                             e.id.clone(),
                             s.level,
-                            self.delay_ms + e.latency_ms,
+                            e.latency_ms - self.delay_ms,
                         );
                     }
                 }
@@ -198,7 +199,7 @@ impl Pattern {
                             &mut out,
                             e.id.clone(),
                             s.level,
-                            self.delay_ms + e.latency_ms,
+                            e.latency_ms - self.delay_ms,
                         );
                     }
                 }

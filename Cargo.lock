@@ -1667,6 +1667,7 @@ dependencies = [
  "sc-rekordbox",
  "sc-show",
  "sc-showkontrol",
+ "sc-stage",
  "sc-sync",
  "sc-testgen",
  "sc-time",
@@ -1682,6 +1683,7 @@ name = "sc-events"
 version = "0.1.0"
 dependencies = [
  "sc-output",
+ "sc-stage",
  "sc-types",
  "serde",
  "serde_json",
