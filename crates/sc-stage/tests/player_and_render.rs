@@ -437,3 +437,38 @@ fn the_list_keeps_stepping_after_the_clock_restarts() {
         "two steps, at beats 32 and 64 of the new count: {seen:?}"
     );
 }
+
+/// `{index}` is the slice's position among all video slices in file order,
+/// as documented on `SliceOsc`, also when some are left out: a slice keeps
+/// its address when another one is switched off or is not physical.
+#[test]
+fn a_slice_keeps_its_index_when_others_are_left_out() {
+    let mut m = stage();
+    let slices: Vec<usize> = m
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e.kind, ElementKind::VideoSlice { .. }))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(slices.len() >= 3);
+    m.elements[slices[0]].enabled = false;
+    if let ElementKind::VideoSlice { physical, .. } = &mut m.elements[slices[1]].kind {
+        *physical = false;
+    }
+    for i in &slices[2..] {
+        if let ElementKind::VideoSlice { physical, .. } = &mut m.elements[*i].kind {
+            *physical = true;
+        }
+    }
+    let out = render_slices(
+        &sc_stage::Frame::default(),
+        &m,
+        &SliceOsc {
+            address: "/eli/{index}".into(),
+            physical_only: true,
+        },
+    );
+    let want: Vec<String> = (3..=slices.len()).map(|n| format!("/eli/{n}")).collect();
+    assert_eq!(out.into_iter().map(|o| o.0).collect::<Vec<_>>(), want);
+}
