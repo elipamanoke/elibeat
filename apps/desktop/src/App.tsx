@@ -7,10 +7,11 @@ import { SettingsPanel } from "./components/Settings";
 import { SequencerPanel } from "./components/Sequencer";
 import { ControllersPanel } from "./components/Controllers";
 import { PlayersPanel, ShowPanel } from "./components/Show";
+import { StagePanel } from "./components/Stage";
 import { useLog, useStatus } from "./hooks";
 import type { EngineConfig } from "./types";
 
-const TABS = ["Live", "Players", "Show", "Sequencer", "Controllers", "Sources", "Outputs", "Triggers", "Settings", "Log & Metrics"] as const;
+const TABS = ["Live", "Players", "Show", "Stage", "Sequencer", "Controllers", "Sources", "Outputs", "Triggers", "Settings", "Log & Metrics"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -58,6 +59,7 @@ export default function App() {
         {status && tab === "Show" && <ShowPanel status={status} config={config} onReload={reload} />}
         {status && tab === "Sequencer" && <SequencerPanel status={status} config={config} onReload={reload} />}
         {status && tab === "Controllers" && <ControllersPanel status={status} config={config} onReload={reload} />}
+        {tab === "Stage" && <StagePanel beats={status?.clock.beat_position ?? null} />}
         {status && tab === "Sources" && <SourcesPanel status={status} config={config} />}
         {status && tab === "Outputs" && <OutputsPanel status={status} />}
         {status && tab === "Triggers" && <TriggersPanel status={status} config={config} onApply={apply} />}

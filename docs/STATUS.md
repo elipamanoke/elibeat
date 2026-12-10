@@ -96,6 +96,52 @@ the most important open item** (see ROADMAP).
 | Firing log, test-fire | ✅ |
 | Latency compensation per output | ✅ |
 
+## J – Stage model (slices, groups, patterns)
+
+Spatial counterpart to the trigger engine: *where* on the stage something
+happens. See [INTEGRATIONS.md § Resolume Advanced Output](INTEGRATIONS.md) for
+the file format and why there is no API for it.
+
+| Feature | Status | Notes | Hardware |
+|---|---|---|---|
+| Advanced Output reader (screens, slices, canvas region, output rect, warp, output device) | ✅ | parsed from **real Arena 7.21.0 preset files** (`crates/sc-stage/tests/fixtures`), both the preset (`XmlState`) and live (`ScreenSetup`) root forms | file verified |
+| Physical vs feed-only screens (Display vs Virtual/Syphon/NDI) | ✅ | | file verified |
+| Stage map: slices as addressable elements with stage coordinates | ✅ | | – |
+| Named groups via selectors (screen name, label, canvas region, ids, physical, any) | ✅ | membership re-resolves after a rebuilt rig, so nothing is re-assigned by hand | – |
+| Auto groups on load (whole stage, one per screen, canvas thirds) | ✅ | a new rig is addressable without configuring anything | – |
+| Step patterns in musical time (bars, beats, subdivisions) | ✅ | survive tempo changes and pitch fades | – |
+| Pattern generators (sweep, pulse, alternate, mirror) | ✅ | built from a group's current members | – |
+| Direction forward / backward / ping-pong, live speed multiplier, live delay | ✅ | | – |
+| Per-element latency pre-compensation (lead time per slice) | ✅ | each element is evaluated at its own time: a slow output sees the next step early, a positive pattern delay makes the whole pattern late. **Fixed 2026-12-10:** the delay used to be added to the lead, so a positive delay fired *early*, against its own documentation | no |
+| Room model (width/depth/height in metres, walls, xyz placement) | ✅ | right-handed, z upwards from the floor | – |
+| Slice placement with lower and upper edge height | ✅ | canvas region stays separate: it says which pixels, not where it hangs | – |
+| Lighting fixtures as stage elements (same patterns as slices) | ✅ | placed at xyz with universe/address/channels; one group can hold walls and lamps | no |
+| Fixture lines (a row on a truss, evenly spaced, consecutively patched) | ✅ | rolls into the next universe rather than splitting a fixture | no |
+| Room-aware orderings (across, depth, height, around a centre) | ✅ | falls back to canvas coordinates where nothing is placed yet | – |
+| Cyclic groups (360° pillar, ring of lamps) | ✅ | ordered by angle; a sweep closes without a gap | – |
+| Stage profiles for an event series (save and reload a setup) | ✅ | reattaches by id, then label, then screen name, because Resolume renumbers ids on every rebuild; lamps are owned by the profile; unmatched entries are reported, not dropped | – |
+| Fixture import/export (MVR, which MagicQ and other visualisers read) | ❌ | the exchange format is settled, the importer is not written | – |
+| Resolume DMX Lumiverse: reading fixtures, pixel blocks, start channels, output settings | ✅ | parsed from a **real preset** with a Lumiverse added by hand (Arena 7.29.0 rev 33052), shipped as a fixture | file verified |
+| Lumiverse fixtures become stage elements with universe, address and channels | ✅ | channels past 512 roll into the next universe, as Arena does | – |
+| Adding fixtures to a Lumiverse **Arena created** (the safe path) | ✅ | the result is the original file with the new `DmxSlice` blocks inserted and **not one byte changed anywhere else** (asserted); an independent XML parser confirms the file is well formed and that the only new elements are those slices; a generated slice has the **same 82-node structure and the same attribute names** as a slice Arena wrote, with only its id, name, start channel, canvas position and instance uuid differing | nothing is invented but the slice `uniqueId` and the fixture instance uuid. **Confirmed in Arena 7.29.0 (rev 33052), 2026-12-10:** the user's preset with two slices added at channels 97 and 145 imported without error and shows both fixtures at those addresses |
+| Creating a whole Lumiverse from scratch | ⚠️ | structure proven: fed the ids from a hand-made Lumiverse, the generator reproduces that block **byte for byte** | needs an invented `OutputDeviceDmx` `idHash`, which Arena assigns at runtime and which is **not derivable** (ten observed values match no common hash of the device id; the three displays carry consecutive values). **Crashed Arena 7.29 twice.** Prefer adding to an existing Lumiverse |
+| Fixture instance ids are valid RFC 4122 version 4 UUIDs | ✅ | checked against the three UUIDs in the user's own export; the generator forces the version and variant nibbles | the first generated files used 32 hex digits with an **invalid** version nibble, unlike anything Arena writes: the likeliest reason its render thread dereferenced a null fixture instance |
+| Looks (per-slice content placement, StageFlow-style) | ❌ | needs the render side, i.e. the Resolume plugin | – |
+| Stage tab in the desktop app (slice map, room plan, placement, groups, step grid, profiles) | 🟡 | built and checked in the browser simulation against the real club preset (screenshot review); not yet run in the Tauri shell with the engine | no |
+| Live step indicator in the grid (driven by the engine clock) | ✅ | display only; nothing is sent | – |
+| Looks: several patterns at once, each with level, colour and density | ✅ | highest level wins per element | – |
+| Cues with musical go: now, next beat, next bar, next phrase | ✅ | a press a hair before the boundary takes that boundary; the last press wins | – |
+| Cues bound to the music (drop, break, silence) | ✅ | the analyser's own section events; nothing new is detected | file only |
+| Cue list stepping on by itself every N bars (phrase-bound looks) | ✅ | an explicit call is never overruled by the phrase step | – |
+| Energy value 0..1 from section state and kick density | 🧪 | **heuristic, not a measurement**: silence 0, break 0.3, groove 0.7, plus up to 0.3 for a kick on every beat, fast attack, slow release; a fader overrides it | not judged on a real night yet |
+| Energy-driven density (energy thins or fills a step, evenly across the rig, no flicker) | ✅ | the choice changes only when the count does | – |
+| One frame rendered for lamps (DMX) and video slices (OSC) from the same stage model | ✅ | DMX: RGB orderings, RGBW, single-channel dimmer; an unknown colour format is skipped and reported, never guessed | – |
+| Driving patterns from the clock into outputs | ✅ | `StageGenerator` in the engine core loop; a stopped clock holds the last frame instead of blacking out; slices go out on change plus a full refresh each second | **end to end over real UDP**: synthetic 128 BPM audio, engine lock, a pulse cue on the club's four bars arrives as ArtDmx at 40 packets/s with one on/off change per beat (6 changes in 3 s against 6.4 beats) |
+| One DMX packet per frame (`OutMsg::DmxRuns`) | ✅ | found by the end-to-end test: sent fixture by fixture, three of four packets showed the first bar on the new step and the last on the old one, at four times the packet rate | – |
+| Video slice OSC address | 🟡 | **user-mapped template** (`/sync-core/slice/{index}/level` by default): Resolume has no OSC address for a single Advanced Output slice, so the receiver is a layer, a MadMapper surface or the coming plugin | no |
+| Stage show controls in the desktop app (cue buttons, energy fader, live levels) | ❌ | the engine takes `stage_go` and `stage_energy` commands already; the panel is not built | – |
+| Resolume plugin (per-slice masking and content placement, speed/delay as plugin parameters) | ❌ | native FFGL work, buildable and verifiable only against a real Arena install | – |
+
 ## I – Track-aware show control (Beat Link Trigger feature set, built in)
 
 SYNC CORE covers the important Beat Link Trigger functions itself, so BLT does
@@ -173,6 +219,7 @@ of it SYNC CORE is licensed GPL-3.0-or-later (README → License).
 | Waveform, spectrum, band onset meters | ✅ | |
 | Devices, sources, DJ Link players, outputs (arming), triggers, settings, log, metrics | ✅ | |
 | Players window (per player: track, waveform, phrases, cues, playhead, active show cues) | 🧪 | verified in the browser mock and against the CLI simulator; no real players |
+| Stage tab (Advanced Output picker, slice map, room plan, placement, groups, patterns, profiles) | 🟡 | browser simulation only so far; see § J |
 | Show editor (library import, track search, click-to-range cues, phrase/track triggers, JSON edit) | 🟡 | form builder for single OSC/MIDI/DMX actions; complex actions via JSON |
 | Visual trigger-rule editor | 🟡 | toggle/test + JSON editor; no form-based condition/action builder yet |
 | Global hotkeys, MIDI-controller mapping for the UI | ❌ | in-window keys only (Space/B/D) |

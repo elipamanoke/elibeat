@@ -24,5 +24,5 @@ pub mod sacn;
 pub mod stats;
 
 pub use manager::{OutputConfig, OutputKind, OutputManager, OutputStatus};
-pub use message::{MidiMsg, OscArg, OutMsg};
+pub use message::{DmxRun, MidiMsg, OscArg, OutMsg};
 pub use stats::LatencyStats;

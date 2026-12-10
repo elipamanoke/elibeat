@@ -28,6 +28,7 @@ sc-djlink = { workspace = true }
 sc-showkontrol = { workspace = true, optional = true }
 sc-output = { workspace = true }
 sc-events = { workspace = true }
+sc-stage = { workspace = true }
 sc-track = { workspace = true }
 sc-rekordbox = { workspace = true }
 sc-show = { workspace = true }

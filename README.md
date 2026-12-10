@@ -24,6 +24,12 @@ Show-Cues hängen an Beat-Bereichen bestimmter Tracks, Phrasen-Trigger an der re
 Track-Trigger an Laden/Start/Stopp. Tabs **Players** und **Show** in der Desktop-App; Beat Link Trigger muss nicht parallel
 laufen. Stand je Funktion: [docs/STATUS.md § I](docs/STATUS.md).
 
+**Bühnenmodell (Slices, Gruppen, Patterns):** SYNC CORE liest die Slice-Geometrie aus Resolumes Advanced-Output-Datei (eine API dafür gibt es nicht) und
+macht daraus adressierbare Bühnenelemente: benannte Gruppen über Selektoren, die einen umgebauten Aufbau überleben, Auto-Gruppen beim Laden, und
+Step-Patterns in Takten und Beats statt in Millisekunden, also tempofest. Lichtfixtures liegen im selben Modell, damit ein Sweep Video und Licht als eine
+Bewegung trifft. Pro Element gibt es eine Laufzeitkorrektur, damit eine Welle über unterschiedlich schnelle Signalketten gerade aussieht. Stand je Funktion:
+[docs/STATUS.md § J](docs/STATUS.md).
+
 ## Highlights (measured, see [docs/TESTING.md](docs/TESTING.md))
 
 | What | Result |
@@ -78,6 +84,7 @@ cd apps/desktop && npm install && npx tauri dev
 | `crates/sc-showkontrol` | TCNet layer mapping; live listener behind feature `tcnet` |
 | `crates/sc-output` | OSC, MIDI, Art-Net, sACN outputs with scheduled sending and arming |
 | `crates/sc-events` | trigger engine, MIDI clock / OSC state / DMX beat generators |
+| `crates/sc-stage` | stage model: Resolume Advanced Output slices, named groups, step patterns in musical time |
 | `crates/sc-adapters` | presets for Resolume, MadMapper, ONYX, MagicQ |
 | `crates/sc-engine` | runtime: threads, config, MIDI-clock/MTC input, watchdog, metrics |
 | `crates/sc-testgen` | deterministic synthetic music with ground truth + evaluation metrics |

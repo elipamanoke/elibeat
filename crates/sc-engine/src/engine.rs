@@ -11,8 +11,8 @@ use parking_lot::Mutex;
 use sc_clock::TapTempo;
 use sc_djlink::{DjLinkListener, DjLinkState, MasterMode};
 use sc_events::{
-    DmxBeatChannels, MidiClockGen, Scheduled, StateStream, TriggerEngine, TriggerEngineConfig,
-    TriggerRule,
+    DmxBeatChannels, MidiClockGen, Scheduled, StageGenerator, StageOutputs, StateStream,
+    TriggerEngine, TriggerEngineConfig, TriggerRule,
 };
 use sc_output::OutputManager;
 use sc_sync::{ArbitrationMode, SyncEngine};
@@ -93,6 +93,12 @@ pub enum Command {
         controller: String,
         control: String,
     },
+    /// Replace the stage show (rig, patterns, looks, cues, outputs).
+    SetStage(Box<crate::config::StageSettings>),
+    /// Call a stage cue; it takes over at the moment the cue names.
+    StageGo(String),
+    /// Hold the energy at a fader value, or hand it back to the analyser.
+    StageEnergy(Option<f32>),
 }
 
 struct Shared {
@@ -438,6 +444,19 @@ impl Engine {
         Ok(())
     }
 
+    /// Replace the stage show live (no restart). Every output it names must
+    /// exist; the caller persists the configuration.
+    pub fn set_stage(&mut self, stage: crate::config::StageSettings) -> anyhow::Result<()> {
+        for o in stage.outputs() {
+            if !self.cfg.outputs.iter().any(|x| x.id == o) {
+                anyhow::bail!("stage show targets unknown output '{o}'");
+            }
+        }
+        self.cfg.stage = stage.clone();
+        self.command(Command::SetStage(Box::new(stage)));
+        Ok(())
+    }
+
     /// Search the library (title/artist substring) – for the show editor.
     pub fn library_search(&self, q: &str, limit: usize) -> Vec<sc_track::TrackMeta> {
         let q = q.to_lowercase();
@@ -552,6 +571,7 @@ fn core_loop(ctx: CoreCtx) {
         .dmx_beat_output
         .as_ref()
         .map(|o| DmxBeatChannels::new(o.clone(), g.dmx_beat_channel.unwrap_or(1)));
+    let mut stage_gen = build_stage(&cfg.stage);
     #[cfg(feature = "tcnet")]
     let mut sk_view = ShowKontrolView {
         enabled: cfg.showkontrol.enabled,
@@ -734,6 +754,35 @@ fn core_loop(ctx: CoreCtx) {
                     }
                     tracks_dirty = true;
                 }
+                Ok(Command::SetStage(st)) => {
+                    let st = *st;
+                    stage_gen = build_stage(&st);
+                    log.info(
+                        "stage",
+                        format!(
+                            "stage show {}: {} elements, {} patterns, {} looks, {} cues",
+                            if st.enabled { "on" } else { "off" },
+                            st.map.elements.len(),
+                            st.show.patterns.len(),
+                            st.show.looks.len(),
+                            st.show.cue_list.cues.len()
+                        ),
+                    );
+                    cfg.stage = st;
+                }
+                Ok(Command::StageGo(cue)) => {
+                    let snap = sync.snapshot(now);
+                    match stage_gen.as_mut().map(|g| g.go(&cue, &snap, now)) {
+                        Some(true) => log.info("stage", format!("go {cue}")),
+                        Some(false) => log.warn("stage", format!("no cue '{cue}'")),
+                        None => log.warn("stage", "stage show is off"),
+                    }
+                }
+                Ok(Command::StageEnergy(v)) => {
+                    if let Some(g) = stage_gen.as_mut() {
+                        g.energy_override = v.map(|x| x.clamp(0.0, 1.0));
+                    }
+                }
                 Ok(Command::RefreshTracks) => {
                     for p in slots.values_mut() {
                         if p.key.is_some() {
@@ -902,6 +951,9 @@ fn core_loop(ctx: CoreCtx) {
             if let Some(c) = cfg.controllers.iter_mut().find(|c| c.id == id) {
                 c.learned = l;
             }
+        }
+        if let Some(g) = stage_gen.as_mut() {
+            g.tick(&snap, &musical, now, &mut sched);
         }
 
         // ---------- loaded tracks + show ----------
@@ -1078,10 +1130,46 @@ fn core_loop(ctx: CoreCtx) {
                 sequencers: seqs.status(&snap, now),
                 controllers: ctl.status(),
                 link: link.view(),
+                stage: match &stage_gen {
+                    Some(g) => StageStatus {
+                        enabled: true,
+                        cue: g.player.current().map(str::to_string),
+                        pending: g.player.pending().map(|p| p.cue.clone()),
+                        pending_at_beats: g.player.pending().map(|p| p.at_beats),
+                        energy: g.energy_override.unwrap_or(g.energy.value()),
+                        energy_override: g.energy_override.is_some(),
+                        levels: g
+                            .last_frame
+                            .cells
+                            .iter()
+                            .map(|(k, c)| (k.clone(), c.level))
+                            .collect(),
+                    },
+                    None => StageStatus::default(),
+                },
             };
             *shared.status.lock() = Some(st);
         }
     }
+}
+
+/// The stage generator for these settings, or none while the show is off.
+fn build_stage(st: &crate::config::StageSettings) -> Option<StageGenerator> {
+    if !st.enabled {
+        return None;
+    }
+    let mut g = StageGenerator::new(
+        st.map.clone(),
+        st.show.clone(),
+        StageOutputs {
+            dmx: st.dmx_outputs.clone(),
+            slices: st.slice_output.clone().map(|o| (o, st.slice_osc.clone())),
+        },
+    );
+    if let Some(r) = st.rate_hz {
+        g.rate_hz = r;
+    }
+    Some(g)
 }
 
 /// (track data pointer, beat, playing, on air, master)
@@ -1260,6 +1348,7 @@ fn handle_command(
         Command::ClockStop => sync.clock_mut().stop(now),
         Command::ClockResume => sync.clock_mut().resume(now),
         // handled in the core loop
+        // Handled in the core loop, which owns the show and the stage generator.
         Command::SetShow(_)
         | Command::LibraryChanged
         | Command::RefreshTracks
@@ -1271,6 +1360,9 @@ fn handle_command(
         | Command::SetLink(_)
         | Command::ControllerLearn { .. }
         | Command::ControllerCancelLearn
-        | Command::ControllerIdentify { .. } => {}
+        | Command::ControllerIdentify { .. }
+        | Command::SetStage(_)
+        | Command::StageGo(_)
+        | Command::StageEnergy(_) => {}
     }
 }

@@ -128,6 +128,101 @@ single rule for exactly this purpose.
   disabled.
 * **Alternative:** SYNC CORE MIDI clock → Arena "sync to MIDI clock".
 
+## Resolume Advanced Output (input: stage geometry, read from file)
+
+* **Why a file:** Arena's OSC and REST interfaces cover the composition
+  (layers, clips, columns) but **not** the Advanced Output. No documented
+  request returns screens or slices; Resolume's own forum carries this as an
+  open feature request ("REST-API: Access to advanced output"). Third-party
+  tools that know slice geometry read the same file; so, by all appearances,
+  do the Hybrid Constructs plugins.
+* **Files read** (`crates/sc-stage/src/advanced_output.rs`):
+  * `<documents>/Resolume Arena/Presets/Advanced Output/<name>.xml` – a saved
+    preset, root `XmlState` wrapping `ScreenSetup`. **Preferred:** written only
+    when the user saves it.
+  * `<documents>/Resolume Arena/Preferences/AdvancedOutput.xml` – the live
+    setup, root `ScreenSetup`. Arena reads it at launch and **overwrites it on
+    quit**, so a layout read from it is valid for that session only.
+* **Verification state: verified against real files**, not against
+  documentation – Resolume publishes no schema. The element and attribute names
+  were read off two unmodified presets written by **Arena 7.21.0 (rev 37521)**,
+  which ship as test fixtures; the tests assert screen names, slice ids, canvas
+  regions, output rects, warp grids and output device kinds from them. Unknown
+  elements are skipped and missing values stay empty, so a renamed element in a
+  future version shows up as a gap, never as a wrong number.
+* **Read per screen:** name, `uniqueId`, enabled, hidden, output device
+  (`OutputDeviceDisplay`, `OutputDeviceVirtual`, `OutputDeviceSyphon`,
+  `OutputDeviceNDI`; Spout, Blackmagic and DMX element names have not been
+  observed and are kept verbatim as `Other`).
+* **Read per slice:** name, `uniqueId`, enabled, `InputRect` (region of the
+  composition canvas), `OutputRect` (place on the screen's raster), the Bezier
+  control grid and homography of the warp, and the raw `Input Source` value.
+* **Not derivable from the file, and therefore not invented:** which layer or
+  clip is *visible* in a slice. A slice whose input is the composition shows
+  whatever the layer stack composites into that canvas region. The
+  `Input Source` string (observed: `0:1` for the composition, other indices for
+  a single layer or an unassigned input) is stored raw and not interpreted.
+* **DMX Lumiverses** (`DmxScreen`, `DmxSlice`, `OutputDeviceDmx`) are read as
+  well: fixture definition UUID, start channel, pixel block (size, colour
+  format, distribution, gamma), the canvas region each fixture samples, and the
+  Lumiverse's framerate, delay, subnet and universe. Element names come from a
+  real preset with a Lumiverse added by hand in **Arena 7.29.0 (rev 33052)**,
+  which ships as a test fixture. Arena counts channels across the Lumiverse and
+  starts a fixture in the next universe rather than splitting it, which
+  `DmxSlice::universe_offset_and_address` follows.
+* **Writing:** `sc_stage::lumiverse` can add a Lumiverse to an existing preset
+  so Resolume drives the lamps from pixels of the composition, which lets a
+  light chase run with no console at all. It inserts one `DmxScreen` block
+  before `</screens>` and leaves every other byte of the file untouched, so the
+  video screens, their warps and their outputs cannot change; a test asserts
+  exactly that. The fixture *definition* is not in the preset, only a UUID
+  reference, so a plan must name a definition that exists in the Fixture Editor
+  library of the machine that loads the file. Three details are not optional,
+  each learned from a crash: a `DmxScreen` carries `<guides>`; a `DmxSlice`'s
+  `Params name="Output"` block starts with `Flip` and has **no** `Opacity`,
+  unlike a screen's; and the `ParamFixturePixels` block must match the
+  definition the UUID points at. Arena 7.29.0 took a file that got these wrong
+  and died in its render thread (`pthread_mutex_lock` on a null pointer) while
+  importing. A test now compares the generated element tree against one Arena
+  wrote itself, and a contradicting pixel block is refused when the preset
+  shows what the definition looks like.
+* **Two further findings, from a second crash with the same stack.** First, the
+  generated fixture instance ids were 32 hex digits but **not** valid RFC 4122
+  version 4 UUIDs, which every id Arena writes is; a parser that rejects one
+  yields a null instance, and that matches the crash. They are now generated
+  with the version and variant nibbles forced, and checked. Second, an
+  `OutputDeviceDmx` carries an `idHash` that Arena assigns at **runtime**: ten
+  observed values match no common hash (FNV-1a, FNV-1, djb2, sdbm, CRC64) of
+  the device id, and the three display outputs carry *consecutive* values. It
+  cannot be derived, so it must not be invented.
+* **Therefore the supported path is `add_to_lumiverse`:** create the Lumiverse
+  and its DMX output once in Arena (Output, Advanced, add a DMX Lumiverse),
+  export, and SYNC CORE adds only `DmxSlice` blocks to it. Then nothing is
+  invented but each slice's `uniqueId`, which continues after the highest id
+  already in the file, and its instance uuid. `inject`, which writes a whole
+  new Lumiverse, is kept for the case where Arena turns out to accept an
+  invented device identity, and is documented as unconfirmed.
+* **What is proven without Arena:** fed the ids of a hand-made Lumiverse, the
+  generator reproduces that block **byte for byte**; an independent XML parser
+  confirms the written file is well formed and that the only added elements are
+  the new slices; a generated slice matches an Arena-written one in all 82
+  nodes and all attribute *names*, differing only in id, name, start channel,
+  canvas position and instance uuid. **Verification state: `add_to_lumiverse`
+  confirmed in Arena 7.29.0 (rev 33052) on 2026-12-10**: two slices added to a
+  hand-made Lumiverse at channels 97 and 145 imported cleanly and sit at those
+  addresses. `inject` (a whole new Lumiverse) remains unconfirmed and crashed
+  twice. Import on a spare machine first, never on the show machine, and check
+  the addresses before a show.
+* **Playing a stage show into Resolume:** the video slices are addressed over
+  OSC with a template the user maps (default `/sync-core/slice/{index}/level`,
+  one float 0..1 per slice, `{id}`, `{label}` and `{screen}` also available).
+  Resolume exposes layers, clips and columns over OSC, but no address for a
+  single Advanced Output slice, so this is **user-mapped**, never presented as
+  a Resolume address. The lamps of a Lumiverse do not need it: SYNC CORE sends
+  them DMX directly (Art-Net/sACN), from the same frame.
+* **Nothing else is written back.** Apart from that one added block, SYNC CORE
+  only reads these files.
+
 ## MadMapper (output)
 
 * **Interface:** OSC input (default port 8000) and OSCQuery. Parameter
@@ -217,6 +312,7 @@ the peer link in ROADMAP phase 10 is SYNC CORE's own design with similar goals.
 | midir | MIT | MIDI I/O |
 | tcnet (optional) | MIT/Apache-2.0 | TCNet |
 | rekordbox-pdb | MIT | `export.pdb` parsing (test fixtures from the same crate) |
+| quick-xml | MIT | Resolume Advanced Output XML parsing |
 | socket2, crossbeam, parking_lot, serde, clap, hound, tauri, react | MIT/Apache-2.0 | infrastructure |
 
 `prodjlink-rs` (MIT) was used as a reference for packet offsets only; no code

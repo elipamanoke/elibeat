@@ -303,6 +303,13 @@ fn open_sink(kind: &OutputKind) -> Result<(Sink, Option<Dmx>), String> {
     }
 }
 
+fn put_dmx(d: &mut Dmx, channel: u16, values: &[u8]) {
+    let start = (channel as usize).clamp(1, 512) - 1;
+    let n = values.len().min(512 - start);
+    d.data[start..start + n].copy_from_slice(&values[..n]);
+    d.dirty = true;
+}
+
 fn flush_dmx(sink: &Sink, d: &mut Dmx, buf: &mut Vec<u8>, now: MonoNs) -> std::io::Result<()> {
     if let Sink::Udp { sock, dst } = sink {
         d.seq = d.seq.wrapping_add(1).max(1);
@@ -410,10 +417,14 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
                 }
                 (_, OutMsg::Dmx { channel, values }) if dmx.is_some() => {
                     let d = dmx.as_mut().unwrap();
-                    let start = (*channel as usize).clamp(1, 512) - 1;
-                    let n = values.len().min(512 - start);
-                    d.data[start..start + n].copy_from_slice(&values[..n]);
-                    d.dirty = true;
+                    put_dmx(d, *channel, values);
+                    flush_dmx(&sink, d, &mut buf, t).map_err(|e| e.to_string())
+                }
+                (_, OutMsg::DmxRuns { runs }) if dmx.is_some() => {
+                    let d = dmx.as_mut().unwrap();
+                    for r in runs {
+                        put_dmx(d, r.channel, &r.values);
+                    }
                     flush_dmx(&sink, d, &mut buf, t).map_err(|e| e.to_string())
                 }
                 #[cfg(feature = "midi")]

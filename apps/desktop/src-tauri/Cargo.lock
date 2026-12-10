@@ -3560,6 +3560,7 @@ dependencies = [
  "sc-seq",
  "sc-show",
  "sc-showkontrol",
+ "sc-stage",
  "sc-sync",
  "sc-testgen",
  "sc-time",
@@ -3575,6 +3576,7 @@ name = "sc-events"
 version = "0.1.0"
 dependencies = [
  "sc-output",
+ "sc-stage",
  "sc-types",
  "serde",
 ]
@@ -3632,6 +3634,16 @@ dependencies = [
  "sc-types",
  "serde",
  "tcnet",
+]
+
+[[package]]
+name = "sc-stage"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4155,6 +4167,7 @@ dependencies = [
  "sc-rekordbox",
  "sc-seq",
  "sc-show",
+ "sc-stage",
  "sc-time",
  "sc-track",
  "sc-types",
