@@ -128,6 +128,42 @@ single rule for exactly this purpose.
   disabled.
 * **Alternative:** SYNC CORE MIDI clock → Arena "sync to MIDI clock".
 
+## Resolume Advanced Output (input: stage geometry, read from file)
+
+* **Why a file:** Arena's OSC and REST interfaces cover the composition
+  (layers, clips, columns) but **not** the Advanced Output. No documented
+  request returns screens or slices; Resolume's own forum carries this as an
+  open feature request ("REST-API: Access to advanced output"). Third-party
+  tools that know slice geometry read the same file; so, by all appearances,
+  do the Hybrid Constructs plugins.
+* **Files read** (`crates/sc-stage/src/advanced_output.rs`):
+  * `<documents>/Resolume Arena/Presets/Advanced Output/<name>.xml` – a saved
+    preset, root `XmlState` wrapping `ScreenSetup`. **Preferred:** written only
+    when the user saves it.
+  * `<documents>/Resolume Arena/Preferences/AdvancedOutput.xml` – the live
+    setup, root `ScreenSetup`. Arena reads it at launch and **overwrites it on
+    quit**, so a layout read from it is valid for that session only.
+* **Verification state: verified against real files**, not against
+  documentation – Resolume publishes no schema. The element and attribute names
+  were read off two unmodified presets written by **Arena 7.21.0 (rev 37521)**,
+  which ship as test fixtures; the tests assert screen names, slice ids, canvas
+  regions, output rects, warp grids and output device kinds from them. Unknown
+  elements are skipped and missing values stay empty, so a renamed element in a
+  future version shows up as a gap, never as a wrong number.
+* **Read per screen:** name, `uniqueId`, enabled, hidden, output device
+  (`OutputDeviceDisplay`, `OutputDeviceVirtual`, `OutputDeviceSyphon`,
+  `OutputDeviceNDI`; Spout, Blackmagic and DMX element names have not been
+  observed and are kept verbatim as `Other`).
+* **Read per slice:** name, `uniqueId`, enabled, `InputRect` (region of the
+  composition canvas), `OutputRect` (place on the screen's raster), the Bezier
+  control grid and homography of the warp, and the raw `Input Source` value.
+* **Not derivable from the file, and therefore not invented:** which layer or
+  clip is *visible* in a slice. A slice whose input is the composition shows
+  whatever the layer stack composites into that canvas region. The
+  `Input Source` string (observed: `0:1` for the composition, other indices for
+  a single layer or an unassigned input) is stored raw and not interpreted.
+* **Nothing is written back.** SYNC CORE only reads these files.
+
 ## MadMapper (output)
 
 * **Interface:** OSC input (default port 8000) and OSCQuery. Parameter
@@ -159,6 +195,7 @@ single rule for exactly this purpose.
 | midir | MIT | MIDI I/O |
 | tcnet (optional) | MIT/Apache-2.0 | TCNet |
 | rekordbox-pdb | MIT | `export.pdb` parsing (test fixtures from the same crate) |
+| quick-xml | MIT | Resolume Advanced Output XML parsing |
 | socket2, crossbeam, parking_lot, serde, clap, hound, tauri, react | MIT/Apache-2.0 | infrastructure |
 
 `prodjlink-rs` (MIT) was used as a reference for packet offsets only; no code

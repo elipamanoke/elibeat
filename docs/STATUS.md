@@ -96,6 +96,30 @@ the most important open item** (see ROADMAP).
 | Firing log, test-fire | ✅ |
 | Latency compensation per output | ✅ |
 
+## J – Stage model (slices, groups, patterns)
+
+Spatial counterpart to the trigger engine: *where* on the stage something
+happens. See [INTEGRATIONS.md § Resolume Advanced Output](INTEGRATIONS.md) for
+the file format and why there is no API for it.
+
+| Feature | Status | Notes | Hardware |
+|---|---|---|---|
+| Advanced Output reader (screens, slices, canvas region, output rect, warp, output device) | ✅ | parsed from **real Arena 7.21.0 preset files** (`crates/sc-stage/tests/fixtures`), both the preset (`XmlState`) and live (`ScreenSetup`) root forms | file verified |
+| Physical vs feed-only screens (Display vs Virtual/Syphon/NDI) | ✅ | | file verified |
+| Stage map: slices as addressable elements with stage coordinates | ✅ | | – |
+| Named groups via selectors (screen name, label, canvas region, ids, physical, any) | ✅ | membership re-resolves after a rebuilt rig, so nothing is re-assigned by hand | – |
+| Auto groups on load (whole stage, one per screen, canvas thirds) | ✅ | a new rig is addressable without configuring anything | – |
+| Step patterns in musical time (bars, beats, subdivisions) | ✅ | survive tempo changes and pitch fades | – |
+| Pattern generators (sweep, pulse, alternate, mirror) | ✅ | built from a group's current members | – |
+| Direction forward / backward / ping-pong, live speed multiplier, live delay | ✅ | | – |
+| Per-element latency pre-compensation (lead time per slice) | ✅ | pattern delay plus the element's own signal-chain delay | no |
+| Lighting fixtures as stage elements (same patterns as slices) | 🟡 | data model and DMX address carried; no importer yet, fixtures have to be placed by hand | no |
+| Fixture import (MVR/GDTF, console patch export) | ❌ | | – |
+| Looks (per-slice content placement, StageFlow-style) | ❌ | needs the render side, i.e. the Resolume plugin | – |
+| Stage tab in the desktop app (slice map, grouping, step grid) | ❌ | | – |
+| Driving patterns from the clock into outputs | ❌ | engine wiring still to come | – |
+| Resolume plugin (per-slice masking and content placement, speed/delay as plugin parameters) | ❌ | native FFGL work, buildable and verifiable only against a real Arena install | – |
+
 ## I – Track-aware show control (Beat Link Trigger feature set, built in)
 
 SYNC CORE covers the important Beat Link Trigger functions itself, so BLT does

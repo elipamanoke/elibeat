@@ -15,6 +15,7 @@ members = [
     "crates/sc-showkontrol",
     "crates/sc-output",
     "crates/sc-events",
+    "crates/sc-stage",
     "crates/sc-adapters",
     "crates/sc-engine",
     "apps/sync-core-cli",
@@ -44,6 +45,7 @@ sc-djlink = { path = "crates/sc-djlink" }
 sc-showkontrol = { path = "crates/sc-showkontrol" }
 sc-output = { path = "crates/sc-output", default-features = false }
 sc-events = { path = "crates/sc-events" }
+sc-stage = { path = "crates/sc-stage" }
 sc-adapters = { path = "crates/sc-adapters" }
 sc-engine = { path = "crates/sc-engine", default-features = false }
 
@@ -66,6 +68,7 @@ socket2 = { version = "0.6", features = ["all"] }
 if-addrs = "0.13"
 tcnet = "0.1.2"
 rekordbox-pdb = "0.1"
+quick-xml = "0.42"
 
 [profile.release]
 lto = "thin"
