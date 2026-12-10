@@ -99,6 +99,27 @@ missing kick), drops within one beat of the kick's return.
 Metadata fetch against the simulator (`djlink-sim --serve-metadata`): about 5 ms
 for metadata, grid, cues, waveform and phrases.
 
+### Other operating systems (GitHub Actions machines)
+
+CI runs every test on Ubuntu, Windows and macOS and first prints the wake-up
+precision of the machine (`cargo run --release -p sc-time --example timing_probe`;
+run it on a show machine before trusting it).
+
+| | Linux (Ubuntu VM) | Windows (Server VM) | macOS (arm64 VM, 3 vCPU) |
+|---|---|---|---|
+| OSC scheduled send error | median 31 µs, p95 40 µs | median 38 µs, p95 79 µs | not measurable |
+| Audio → OSC beat interval error | 0.13 ms | 0.30 ms | 19–30 ms |
+| 1 ms OS sleep, actual | +0.08 ms | – | +2.5 … +5.5 ms |
+| Spinning thread, longest time without CPU | 1.5 ms | – | 6.5–10.5 ms, 17–35 times per second |
+
+Windows needed a fix to get there: without `timeBeginPeriod(1)` waits follow
+the 15.6 ms system tick (OSC p95 was 5.6 ms, beat intervals 10 ms off).
+On the macOS VM a thread that never sleeps still loses the CPU for up to
+10 ms – the hypervisor, not the process, decides that – so the six timing
+tests fail there while all other tests pass. **macOS timing is therefore
+unverified until it is measured on a real Mac** (Apple Silicon Macs normally
+wake within ~0.1 ms).
+
 ### Not yet measured
 
 * Real audio interfaces (round-trip latency, ASIO buffer sizes)
