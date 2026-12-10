@@ -14,6 +14,8 @@
 //!   rebuilt rig.
 //! * [`room`] places those elements in the venue: room dimensions, lamps at
 //!   xyz, surfaces with a lower and an upper edge.
+//! * [`lumiverse`] writes a DMX Lumiverse into a preset, so Resolume can drive
+//!   the lamps from pixels of the canvas and run a light chase on its own.
 //! * [`pattern`] holds chases in musical time, resolved against whatever rig
 //!   is standing tonight.
 //! * [`profile`] saves a whole setup so an event series can reuse it, matching
@@ -26,6 +28,7 @@
 //! drive a video slice and a lighting fixture.
 
 pub mod advanced_output;
+pub mod lumiverse;
 pub mod model;
 pub mod pattern;
 pub mod profile;
@@ -33,7 +36,11 @@ pub mod room;
 pub mod stage;
 
 pub use advanced_output::AdvancedOutput;
-pub use model::{OutputDevice, OutputDeviceKind, Point, Quad, Rect, Screen, Slice, Warp};
+pub use lumiverse::{LumiverseFixture, LumiversePlan, StripLayout};
+pub use model::{
+    DmxOutput, DmxScreen, DmxSlice, OutputDevice, OutputDeviceKind, PixelBlock, Point, Quad, Rect,
+    Screen, Slice, Warp,
+};
 pub use pattern::{ActiveElement, Direction, Pattern, Step, StepUnit, Target};
 pub use profile::{ApplyReport, ElementKey, PlacedElement, StageProfile};
 pub use room::{FixtureLine, Placement, Point2, Room, Vec3, Wall};

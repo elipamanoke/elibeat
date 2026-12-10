@@ -37,7 +37,9 @@
 //! reason; its encoding is not documented (observed values: `0:1` for the
 //! composition, other indices for a single layer or an unassigned input).
 
-use crate::model::{OutputDeviceKind, Point, Quad, Screen, Slice, Warp};
+use crate::model::{
+    DmxOutput, DmxScreen, DmxSlice, OutputDeviceKind, PixelBlock, Point, Quad, Screen, Slice, Warp,
+};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
@@ -51,6 +53,9 @@ pub struct AdvancedOutput {
     /// `CurrentCompositionTextureSize`: the full canvas all `InputRect`s index into.
     pub canvas: Option<(f64, f64)>,
     pub screens: Vec<Screen>,
+    /// DMX Lumiverses: fixtures driven by pixels of the composition.
+    #[serde(default)]
+    pub dmx_screens: Vec<DmxScreen>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -81,6 +86,7 @@ impl AdvancedOutput {
             version: None,
             canvas: None,
             screens: Vec::new(),
+            dmx_screens: Vec::new(),
         };
         let mut saw_screen_setup = false;
 
@@ -91,6 +97,9 @@ impl AdvancedOutput {
         let mut params_group: Vec<String> = Vec::new();
         let mut screen: Option<Screen> = None;
         let mut slice: Option<Slice> = None;
+        let mut dmx_screen: Option<DmxScreen> = None;
+        let mut dmx_slice: Option<DmxSlice> = None;
+        let mut pixels: Option<PixelBlock> = None;
         let mut warp: Option<Warp> = None;
         // Where the next `<v x= y=>` belongs.
         let mut sink = VecSink::None;
@@ -119,6 +128,49 @@ impl AdvancedOutput {
                                 (Some(w), Some(h)) => Some((w, h)),
                                 _ => None,
                             };
+                        }
+                        "DmxScreen" => {
+                            dmx_screen = Some(DmxScreen {
+                                unique_id: attr(e, "uniqueId").unwrap_or_default(),
+                                name: attr(e, "name").unwrap_or_default(),
+                                lumiverse_id: num(e, "LumiverseId").map(|v| v as i32),
+                                enabled: true,
+                                hidden: false,
+                                auto_span: true,
+                                align_output: true,
+                                slices: Vec::new(),
+                                output: None,
+                            });
+                        }
+                        "DmxSlice" => {
+                            dmx_slice = Some(DmxSlice {
+                                unique_id: attr(e, "uniqueId").unwrap_or_default(),
+                                name: String::new(),
+                                enabled: true,
+                                fixture_uuid: None,
+                                instance_uuid: None,
+                                start_channel: 1,
+                                input_rect: Quad::default(),
+                                pixels: None,
+                            });
+                        }
+                        "ParamFixturePixels" => {
+                            if !empty {
+                                pixels = Some(PixelBlock {
+                                    width: 1,
+                                    height: 1,
+                                    color_format: String::new(),
+                                    distribution: 0,
+                                    gamma: 1.0,
+                                });
+                            }
+                        }
+                        // The fixture instance inside a DmxSlice; the definition
+                        // it points at lives in Resolume's own library.
+                        "Fixture" => {
+                            if let Some(ds) = dmx_slice.as_mut() {
+                                ds.instance_uuid = attr(e, "uuid");
+                            }
                         }
                         "Screen" => {
                             screen = Some(Screen {
@@ -159,6 +211,93 @@ impl AdvancedOutput {
                             let pname = attr(e, "name").unwrap_or_default();
                             let value = attr(e, "value");
                             let group = params_group.last().map(String::as_str).unwrap_or("");
+                            // Pixel block of a DMX fixture.
+                            if let Some(px) = pixels.as_mut() {
+                                match pname.as_str() {
+                                    "Width" => {
+                                        px.width = value.and_then(|v| v.parse().ok()).unwrap_or(1)
+                                    }
+                                    "Height" => {
+                                        px.height = value.and_then(|v| v.parse().ok()).unwrap_or(1)
+                                    }
+                                    "Color Format" => px.color_format = value.unwrap_or_default(),
+                                    "Distribution" => {
+                                        px.distribution =
+                                            value.and_then(|v| v.parse().ok()).unwrap_or(0)
+                                    }
+                                    "Gamma" => {
+                                        px.gamma = value.and_then(|v| v.parse().ok()).unwrap_or(1.0)
+                                    }
+                                    _ => {}
+                                }
+                                continue;
+                            }
+                            // Output parameters of a Lumiverse.
+                            if in_output_device && dmx_screen.is_some() {
+                                if let Some(out) =
+                                    dmx_screen.as_mut().and_then(|d| d.output.as_mut())
+                                {
+                                    match pname.as_str() {
+                                        "Framerate" => {
+                                            out.framerate = value.and_then(|v| v.parse().ok())
+                                        }
+                                        "Delay" => out.delay = value.and_then(|v| v.parse().ok()),
+                                        "TargetIP" => out.target_ip = value,
+                                        "Subnet" => {
+                                            out.subnet = value
+                                                .and_then(|v| v.parse::<f64>().ok())
+                                                .map(|v| v as u16)
+                                        }
+                                        "Universe" => {
+                                            out.universe = value
+                                                .and_then(|v| v.parse::<f64>().ok())
+                                                .map(|v| v as u16)
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                continue;
+                            }
+                            if let Some(ds) = dmx_slice.as_mut() {
+                                match (group, pname.as_str()) {
+                                    ("Common", "Name") => {
+                                        if let Some(v) = value {
+                                            ds.name = v;
+                                        }
+                                    }
+                                    ("Common", "Enabled") => {
+                                        ds.enabled = value.as_deref() != Some("0")
+                                    }
+                                    ("Input", "Fixture") => ds.fixture_uuid = value,
+                                    ("Input", "Start Channel") => {
+                                        ds.start_channel = value
+                                            .and_then(|v| v.parse::<f64>().ok())
+                                            .map(|v| v as u32)
+                                            .unwrap_or(1)
+                                    }
+                                    _ => {}
+                                }
+                                continue;
+                            }
+                            if let Some(d) = dmx_screen.as_mut() {
+                                if group == "Params" {
+                                    match pname.as_str() {
+                                        "Name" => {
+                                            if let Some(v) = value {
+                                                d.name = v;
+                                            }
+                                        }
+                                        "Enabled" => d.enabled = value.as_deref() != Some("0"),
+                                        "Hidden" => d.hidden = value.as_deref() == Some("1"),
+                                        "Auto Span" => d.auto_span = value.as_deref() != Some("0"),
+                                        "Align Output" => {
+                                            d.align_output = value.as_deref() != Some("0")
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                continue;
+                            }
                             if let Some(sl) = slice.as_mut() {
                                 match (group, pname.as_str()) {
                                     ("Common", "Name") => {
@@ -206,6 +345,10 @@ impl AdvancedOutput {
                                 x: num(e, "x").unwrap_or(0.0),
                                 y: num(e, "y").unwrap_or(0.0),
                             };
+                            if let (VecSink::InputRect, Some(ds)) = (&sink, dmx_slice.as_mut()) {
+                                ds.input_rect.points.push(p);
+                                continue;
+                            }
                             match (&sink, slice.as_mut(), warp.as_mut()) {
                                 (VecSink::InputRect, Some(sl), _) => sl.input_rect.points.push(p),
                                 (VecSink::OutputRect, Some(sl), _) => sl.output_rect.points.push(p),
@@ -213,6 +356,19 @@ impl AdvancedOutput {
                                 (VecSink::HomographySrc, _, Some(w)) => w.homography_src.push(p),
                                 (VecSink::HomographyDst, _, Some(w)) => w.homography_dst.push(p),
                                 _ => {}
+                            }
+                        }
+                        "OutputDeviceDmx" if in_output_device => {
+                            if let Some(d) = dmx_screen.as_mut() {
+                                d.output = Some(DmxOutput {
+                                    name: attr(e, "name").unwrap_or_default(),
+                                    device_id: attr(e, "deviceId").unwrap_or_default(),
+                                    framerate: None,
+                                    delay: None,
+                                    target_ip: None,
+                                    subnet: None,
+                                    universe: None,
+                                });
                             }
                         }
                         other if in_output_device && other.starts_with("OutputDevice") => {
@@ -240,6 +396,21 @@ impl AdvancedOutput {
                     "Warper" => {
                         if let (Some(sl), Some(w)) = (slice.as_mut(), warp.take()) {
                             sl.warp = Some(w);
+                        }
+                    }
+                    "ParamFixturePixels" => {
+                        if let (Some(ds), Some(px)) = (dmx_slice.as_mut(), pixels.take()) {
+                            ds.pixels = Some(px);
+                        }
+                    }
+                    "DmxSlice" => {
+                        if let (Some(d), Some(ds)) = (dmx_screen.as_mut(), dmx_slice.take()) {
+                            d.slices.push(ds);
+                        }
+                    }
+                    "DmxScreen" => {
+                        if let Some(d) = dmx_screen.take() {
+                            out.dmx_screens.push(d);
                         }
                     }
                     "Slice" => {

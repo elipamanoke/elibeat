@@ -1,0 +1,494 @@
+//! Writing a DMX Lumiverse into a Resolume Advanced Output preset.
+//!
+//! With a Lumiverse, Arena drives real lamps from pixels of the composition.
+//! That makes a light chase the same thing as a video chase: a region of the
+//! canvas that changes in time. SYNC CORE can therefore lay the lamps out and
+//! let Resolume run the show on its own, with no console and nothing of ours
+//! in the signal path.
+//!
+//! ## How this writes
+//!
+//! It does **not** rebuild the preset. The generated `DmxScreen` block is
+//! inserted into the file the user exported, directly before `</screens>`, and
+//! every other byte stays as Arena wrote it. A Lumiverse is additive: the video
+//! screens keep their slices, their warps and their outputs, so the video
+//! output cannot change by adding one.
+//!
+//! ## What it cannot do
+//!
+//! The fixture *definition* (how many pixels, which colour format) lives in
+//! Resolume's own Fixture Editor library; the preset only references it by
+//! UUID. So a plan must carry the UUID of a definition that already exists on
+//! that machine. Copy it out of an export, as [`crate::AdvancedOutput`] reads
+//! it.
+//!
+//! ## Verification state
+//!
+//! The element and attribute shape is copied from a real preset written by
+//! Arena 7.29.0 (rev 33052) with a Lumiverse added by hand, which ships as a
+//! test fixture. Generated files are parsed back by this crate's own reader in
+//! the tests, but **no generated file has been loaded into Arena yet**: before
+//! a show, import one once and check the fixtures light up on the expected
+//! addresses.
+
+use crate::model::{PixelBlock, Rect};
+use crate::stage::{Element, ElementKind};
+
+/// One fixture to place in the Lumiverse.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LumiverseFixture {
+    pub name: String,
+    /// UUID of the fixture definition in Resolume's library.
+    pub fixture_uuid: String,
+    /// 1-based first channel, counted across the Lumiverse.
+    pub start_channel: u32,
+    /// Region of the composition canvas this fixture samples.
+    pub rect: Rect,
+    pub pixels: PixelBlock,
+}
+
+/// A Lumiverse to write into a preset.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LumiversePlan {
+    pub name: String,
+    pub lumiverse_id: i32,
+    pub subnet: u16,
+    pub universe: u16,
+    pub framerate: f64,
+    /// Output delay in ms, as Arena labels it.
+    pub delay: f64,
+    /// `TT_DISABLED` until an Art-Net target is set in Arena.
+    pub target_ip: String,
+    pub fixtures: Vec<LumiverseFixture>,
+    /// Base for the `uniqueId`s, which Arena writes as millisecond timestamps.
+    /// Fixed here so a generated file is reproducible.
+    pub base_id: u64,
+}
+
+impl Default for LumiversePlan {
+    fn default() -> Self {
+        LumiversePlan {
+            name: "SYNC CORE".into(),
+            lumiverse_id: 0,
+            subnet: 0,
+            universe: 0,
+            framerate: 30.0,
+            delay: 40.0,
+            target_ip: "TT_DISABLED".into(),
+            fixtures: Vec::new(),
+            base_id: 1_800_000_000_000,
+        }
+    }
+}
+
+/// How a row of fixtures is laid out on the canvas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripLayout {
+    /// Top-left corner of the first fixture.
+    pub origin_x: f64,
+    pub origin_y: f64,
+    /// Edge length of one pixel cell, in canvas pixels.
+    pub cell: f64,
+    /// Gap between two fixtures, in canvas pixels.
+    pub gap: f64,
+}
+
+impl Default for StripLayout {
+    fn default() -> Self {
+        // 32 px per pixel matches what Arena writes for a hand-placed 16-pixel
+        // fixture (a 512x32 strip), so a generated layout looks like a
+        // hand-made one in the Advanced Output window.
+        StripLayout {
+            origin_x: 0.0,
+            origin_y: 0.0,
+            cell: 32.0,
+            gap: 32.0,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum InjectError {
+    #[error("not an Advanced Output preset: no </screens> found")]
+    NoScreens,
+    #[error("the preset already has a Lumiverse named '{0}'; rename the plan or remove that one")]
+    Duplicate(String),
+}
+
+impl LumiversePlan {
+    /// Lay fixtures out in one row, with consecutive DMX channels.
+    ///
+    /// Every fixture gets the same definition and pixel block; that is the
+    /// usual case for a row of washes or strobes. Channels follow on from each
+    /// other, which is what Arena's Auto Span expects.
+    pub fn strip(
+        name: impl Into<String>,
+        fixture_uuid: impl Into<String>,
+        pixels: PixelBlock,
+        count: usize,
+        layout: StripLayout,
+        first_channel: u32,
+    ) -> Self {
+        let uuid = fixture_uuid.into();
+        let w = pixels.width.max(1) as f64 * layout.cell;
+        let h = pixels.height.max(1) as f64 * layout.cell;
+        let step = pixels.channels();
+        let fixtures = (0..count)
+            .map(|i| LumiverseFixture {
+                name: format!(
+                    "{} - {}",
+                    first_channel + i as u32 * step,
+                    first_channel + (i as u32 + 1) * step - 1
+                ),
+                fixture_uuid: uuid.clone(),
+                start_channel: first_channel + i as u32 * step,
+                rect: Rect {
+                    x: layout.origin_x + i as f64 * (w + layout.gap),
+                    y: layout.origin_y,
+                    w,
+                    h,
+                },
+                pixels: pixels.clone(),
+            })
+            .collect();
+        LumiversePlan {
+            name: name.into(),
+            fixtures,
+            ..Default::default()
+        }
+    }
+
+    /// Lay out the fixtures of a stage map, keeping the DMX addresses they
+    /// already have. Use this when the patch is fixed and Resolume has to fit
+    /// around it.
+    pub fn from_elements(
+        name: impl Into<String>,
+        fixture_uuid: impl Into<String>,
+        pixels: PixelBlock,
+        elements: &[&Element],
+        layout: StripLayout,
+    ) -> Self {
+        let uuid = fixture_uuid.into();
+        let w = pixels.width.max(1) as f64 * layout.cell;
+        let h = pixels.height.max(1) as f64 * layout.cell;
+        let fixtures = elements
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let ElementKind::Fixture {
+                    universe, address, ..
+                } = &e.kind
+                else {
+                    return None;
+                };
+                Some(LumiverseFixture {
+                    name: e.label.clone(),
+                    fixture_uuid: uuid.clone(),
+                    // Channels are counted across the Lumiverse, so a fixture
+                    // in universe n sits 512*n channels in.
+                    start_channel: *universe as u32 * 512 + *address as u32,
+                    rect: Rect {
+                        x: layout.origin_x + i as f64 * (w + layout.gap),
+                        y: layout.origin_y,
+                        w,
+                        h,
+                    },
+                    pixels: pixels.clone(),
+                })
+            })
+            .collect();
+        LumiversePlan {
+            name: name.into(),
+            fixtures,
+            ..Default::default()
+        }
+    }
+
+    /// Width and height the layout needs on the canvas.
+    pub fn extent(&self) -> Rect {
+        if self.fixtures.is_empty() {
+            return Rect::default();
+        }
+        let (mut x0, mut y0) = (f64::MAX, f64::MAX);
+        let (mut x1, mut y1) = (f64::MIN, f64::MIN);
+        for f in &self.fixtures {
+            x0 = x0.min(f.rect.x);
+            y0 = y0.min(f.rect.y);
+            x1 = x1.max(f.rect.right());
+            y1 = y1.max(f.rect.bottom());
+        }
+        Rect {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+        }
+    }
+
+    /// Insert into an existing preset, leaving everything else byte for byte.
+    pub fn inject(&self, preset_xml: &str) -> Result<String, InjectError> {
+        if preset_xml.contains(&format!("value=\"{}\"/>", xml_escape(&self.name)))
+            && preset_xml.contains("<DmxScreen")
+        {
+            return Err(InjectError::Duplicate(self.name.clone()));
+        }
+        let at = preset_xml
+            .rfind("</screens>")
+            .ok_or(InjectError::NoScreens)?;
+        // Cut at the start of the closing line, not at the tag: its own
+        // indentation sits in front of it and must not be duplicated. The
+        // block is then indented one level deeper, like a screen.
+        let line_start = preset_xml[..at].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let indent: String = preset_xml[line_start..at]
+            .chars()
+            .take_while(|c| *c == '\t' || *c == ' ')
+            .collect();
+        let mut out = String::with_capacity(preset_xml.len() + 4096);
+        out.push_str(&preset_xml[..line_start]);
+        out.push_str(&self.to_xml(&format!("{indent}\t")));
+        out.push_str(&preset_xml[line_start..]);
+        Ok(out)
+    }
+
+    /// The `DmxScreen` block on its own, indented with `indent`.
+    pub fn to_xml(&self, indent: &str) -> String {
+        let i = indent;
+        let mut s = String::new();
+        s.push_str(&format!(
+            "{i}<DmxScreen name=\"{}\" uniqueId=\"{}\" LumiverseId=\"{}\">\n",
+            xml_escape(&self.name),
+            self.base_id,
+            self.lumiverse_id
+        ));
+        s.push_str(&format!("{i}\t<Params name=\"Params\">\n"));
+        s.push_str(&format!(
+            "{i}\t\t<Param name=\"Name\" T=\"STRING\" default=\"\" value=\"{}\"/>\n",
+            xml_escape(&self.name)
+        ));
+        for (n, v) in [
+            ("Enabled", 1),
+            ("Hidden", 0),
+            ("Auto Span", 1),
+            ("Align Output", 1),
+        ] {
+            s.push_str(&format!(
+                "{i}\t\t<Param name=\"{n}\" T=\"BOOL\" default=\"{v}\" value=\"{v}\"/>\n"
+            ));
+        }
+        s.push_str(&format!("{i}\t</Params>\n"));
+        s.push_str(&color_params(&format!("{i}\t")));
+
+        s.push_str(&format!("{i}\t<layers>\n"));
+        for (n, f) in self.fixtures.iter().enumerate() {
+            let id = self.base_id + 1 + n as u64;
+            s.push_str(&self.fixture_xml(&format!("{i}\t\t"), id, n, f));
+        }
+        s.push_str(&format!("{i}\t</layers>\n"));
+
+        s.push_str(&format!("{i}\t<OutputDevice>\n"));
+        s.push_str(&format!(
+            "{i}\t\t<OutputDeviceDmx name=\"Lumiverse\" deviceId=\"Lumiverse\" idHash=\"{}\">\n",
+            self.base_id.wrapping_mul(2_654_435_761)
+        ));
+        s.push_str(&format!("{i}\t\t\t<Params name=\"Params\">\n"));
+        s.push_str(&range(
+            &format!("{i}\t\t\t\t"),
+            "Framerate",
+            self.framerate,
+            30.0,
+            1.0,
+            40.0,
+        ));
+        s.push_str(&range(
+            &format!("{i}\t\t\t\t"),
+            "Delay",
+            self.delay,
+            40.0,
+            0.0,
+            150.0,
+        ));
+        s.push_str(&format!(
+            "{i}\t\t\t\t<ParamChoice name=\"Dmx Interface\" T=\"INT32\" default=\"0\" value=\"0\" storeChoices=\"0\"/>\n"
+        ));
+        s.push_str(&format!("{i}\t\t\t</Params>\n"));
+        s.push_str(&format!("{i}\t\t\t<DmxOutputParams name=\"Params\">\n"));
+        s.push_str(&format!(
+            "{i}\t\t\t\t<Param name=\"TargetIP\" default=\"TT_DISABLED\" value=\"{}\"/>\n",
+            xml_escape(&self.target_ip)
+        ));
+        s.push_str(&range(
+            &format!("{i}\t\t\t\t"),
+            "Subnet",
+            self.subnet as f64,
+            0.0,
+            0.0,
+            15.0,
+        ));
+        s.push_str(&range(
+            &format!("{i}\t\t\t\t"),
+            "Universe",
+            self.universe as f64,
+            0.0,
+            0.0,
+            15.0,
+        ));
+        s.push_str(&format!("{i}\t\t\t</DmxOutputParams>\n"));
+        s.push_str(&format!("{i}\t\t</OutputDeviceDmx>\n"));
+        s.push_str(&format!("{i}\t</OutputDevice>\n"));
+        s.push_str(&format!("{i}</DmxScreen>\n"));
+        s
+    }
+
+    fn fixture_xml(&self, i: &str, id: u64, n: usize, f: &LumiverseFixture) -> String {
+        let mut s = String::new();
+        s.push_str(&format!("{i}<DmxSlice uniqueId=\"{id}\">\n"));
+        s.push_str(&format!("{i}\t<Params name=\"Common\">\n"));
+        s.push_str(&format!(
+            "{i}\t\t<Param name=\"Name\" T=\"STRING\" default=\"Layer\" value=\"{}\"/>\n",
+            xml_escape(&f.name)
+        ));
+        s.push_str(&format!(
+            "{i}\t\t<Param name=\"Enabled\" T=\"BOOL\" default=\"1\" value=\"1\"/>\n"
+        ));
+        s.push_str(&format!("{i}\t</Params>\n"));
+
+        s.push_str(&format!("{i}\t<Params name=\"Input\">\n"));
+        s.push_str(&format!(
+            "{i}\t\t<ParamChoice name=\"Input Source\" default=\"0:1\" value=\"0:1\" storeChoices=\"0\"/>\n"
+        ));
+        s.push_str(&format!(
+            "{i}\t\t<Param name=\"Input Opacity\" T=\"BOOL\" default=\"1\" value=\"1\"/>\n"
+        ));
+        s.push_str(&format!(
+            "{i}\t\t<Param name=\"Input Bypass/Solo\" T=\"BOOL\" default=\"1\" value=\"1\"/>\n"
+        ));
+        s.push_str(&format!(
+            "{i}\t\t<ParamChoice name=\"Fixture\" T=\"STRING\" default=\"\" value=\"{}\" storeChoices=\"0\"/>\n",
+            xml_escape(&f.fixture_uuid)
+        ));
+        s.push_str(&range(
+            &format!("{i}\t\t"),
+            "Start Channel",
+            f.start_channel as f64,
+            1.0,
+            1.0,
+            131_072.0,
+        ));
+        s.push_str(&format!(
+            "{i}\t\t<ParamChoice name=\"Filter Mode\" T=\"INT32\" default=\"0\" value=\"0\" storeChoices=\"0\"/>\n"
+        ));
+        s.push_str(&format!("{i}\t</Params>\n"));
+        s.push_str(&color_params(&format!("{i}\t")));
+
+        s.push_str(&rect_xml(&format!("{i}\t"), "InputRect", f.rect));
+        s.push_str(&format!("{i}\t<OutputRect orientation=\"0\">\n"));
+        for (x, y) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            s.push_str(&format!("{i}\t\t<v x=\"{x}\" y=\"{y}\"/>\n"));
+        }
+        s.push_str(&format!("{i}\t</OutputRect>\n"));
+
+        s.push_str(&format!(
+            "{i}\t<FixtureInstance name=\"FixtureInstance\">\n"
+        ));
+        s.push_str(&format!(
+            "{i}\t\t<Fixture name=\"Fixture\" uuid=\"{}\" fixtureName=\"\">\n",
+            instance_uuid(self.base_id, n)
+        ));
+        s.push_str(&format!("{i}\t\t\t<Params name=\"Params\">\n"));
+        s.push_str(&format!(
+            "{i}\t\t\t\t<ParamFixturePixels storage=\"0\" name=\"Pixels\">\n"
+        ));
+        let p = &format!("{i}\t\t\t\t\t");
+        s.push_str(&range(p, "Width", f.pixels.width as f64, 1.0, 1.0, 512.0));
+        s.push_str(&range(p, "Height", f.pixels.height as f64, 1.0, 1.0, 512.0));
+        s.push_str(&format!(
+            "{p}<ParamChoice name=\"Color Format\" T=\"STRING\" default=\"rgb\" value=\"{}\" storeChoices=\"0\"/>\n",
+            xml_escape(&f.pixels.color_format)
+        ));
+        s.push_str(&format!(
+            "{p}<ParamChoice name=\"Distribution\" T=\"INT32\" default=\"170\" value=\"{}\" storeChoices=\"0\"/>\n",
+            f.pixels.distribution
+        ));
+        s.push_str(&range(p, "Gamma", f.pixels.gamma, 2.5, 1.0, 3.0));
+        s.push_str(&format!("{i}\t\t\t\t</ParamFixturePixels>\n"));
+        s.push_str(&format!("{i}\t\t\t</Params>\n"));
+        s.push_str(&format!("{i}\t\t</Fixture>\n"));
+        s.push_str(&format!("{i}\t</FixtureInstance>\n"));
+        s.push_str(&format!("{i}</DmxSlice>\n"));
+        s
+    }
+}
+
+/// The colour block Arena writes on every screen and slice.
+fn color_params(i: &str) -> String {
+    let mut s = format!("{i}<Params name=\"Output\">\n");
+    let p = format!("{i}\t");
+    s.push_str(&range(&p, "Opacity", 1.0, 1.0, 0.0, 1.0));
+    for n in ["Brightness", "Contrast", "Red", "Green", "Blue"] {
+        s.push_str(&range(&p, n, 0.0, 0.0, -1.0, 1.0));
+    }
+    s.push_str(&format!("{i}</Params>\n"));
+    s
+}
+
+fn range(i: &str, name: &str, value: f64, default: f64, min: f64, max: f64) -> String {
+    let v = trim_f64(value);
+    let d = trim_f64(default);
+    let lo = trim_f64(min);
+    let hi = trim_f64(max);
+    format!(
+        "{i}<ParamRange name=\"{name}\" T=\"DOUBLE\" default=\"{d}\" value=\"{v}\">\n\
+         {i}\t<PhaseSourceStatic name=\"PhaseSourceStatic\"/>\n\
+         {i}\t<BehaviourDouble name=\"BehaviourDouble\"/>\n\
+         {i}\t<ValueRange name=\"defaultRange\" min=\"{lo}\" max=\"{hi}\"/>\n\
+         {i}\t<ValueRange name=\"minMax\" min=\"{lo}\" max=\"{hi}\"/>\n\
+         {i}\t<ValueRange name=\"startStop\" min=\"{lo}\" max=\"{hi}\"/>\n\
+         {i}</ParamRange>\n"
+    )
+}
+
+fn rect_xml(i: &str, tag: &str, r: Rect) -> String {
+    let mut s = format!("{i}<{tag} orientation=\"0\">\n");
+    for (x, y) in [
+        (r.x, r.y),
+        (r.right(), r.y),
+        (r.right(), r.bottom()),
+        (r.x, r.bottom()),
+    ] {
+        s.push_str(&format!(
+            "{i}\t<v x=\"{}\" y=\"{}\"/>\n",
+            trim_f64(x),
+            trim_f64(y)
+        ));
+    }
+    s.push_str(&format!("{i}</{tag}>\n"));
+    s
+}
+
+/// Whole numbers without a decimal point, as Arena writes them.
+fn trim_f64(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+/// A stable 32-hex-character instance id, so the same plan always produces the
+/// same file.
+fn instance_uuid(base: u64, n: usize) -> String {
+    let mut a = base ^ 0x9e37_79b9_7f4a_7c15;
+    let mut b = (n as u64).wrapping_add(0x1234_5678_9abc_def0);
+    for _ in 0..4 {
+        a = a.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        b = b.wrapping_mul(1_442_695_040_888_963_407).wrapping_add(a);
+    }
+    format!("{a:016x}{b:016x}")
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}

@@ -29,13 +29,20 @@ pub enum ElementKind {
         physical: bool,
         warped: bool,
     },
-    /// A lighting fixture, placed by hand in the stage map or imported from a
-    /// rig export. DMX address kept so an output can drive it directly.
+    /// A lighting fixture: placed by hand, imported from a rig export, or read
+    /// from a Resolume Lumiverse. The DMX address is kept so an output can
+    /// drive it directly.
     Fixture {
         universe: u16,
         /// 1-based start address.
         address: u16,
         channels: u16,
+        /// Pixel block when the fixture is pixel-mapped in Resolume.
+        #[serde(default)]
+        pixels: Option<(u32, u32)>,
+        /// Colour format of those pixels, e.g. `rgb`.
+        #[serde(default)]
+        color_format: Option<String>,
     },
 }
 
@@ -100,11 +107,36 @@ impl Element {
                 universe,
                 address,
                 channels,
+                pixels: None,
+                color_format: None,
             },
             bounds: Rect::default(),
             placement: Placement::Point { at },
             latency_ms: 0.0,
             enabled: true,
+        }
+    }
+
+    /// A fixture read from a Resolume Lumiverse. It keeps the canvas region it
+    /// samples, so the stage map can show where its colours come from, and the
+    /// DMX address Resolume will send it on.
+    fn from_dmx_slice(lumiverse: &str, base_universe: u16, s: &crate::model::DmxSlice) -> Self {
+        let (offset, address) = s.universe_offset_and_address();
+        let px = s.pixels.as_ref();
+        Element {
+            id: s.unique_id.clone(),
+            label: format!("{} / {}", lumiverse, s.name),
+            kind: ElementKind::Fixture {
+                universe: base_universe.saturating_add(offset),
+                address,
+                channels: s.channels().min(u16::MAX as u32) as u16,
+                pixels: px.map(|p| (p.width, p.height)),
+                color_format: px.map(|p| p.color_format.clone()),
+            },
+            bounds: s.canvas_bounds(),
+            placement: Placement::Unplaced,
+            latency_ms: 0.0,
+            enabled: s.enabled,
         }
     }
 
@@ -267,6 +299,13 @@ impl StageMap {
                     *p = physical;
                 }
                 elements.push(e);
+            }
+        }
+        // Lumiverse fixtures: lamps Resolume drives from pixels of the canvas.
+        for d in &ao.dmx_screens {
+            let base = d.output.as_ref().and_then(|o| o.universe).unwrap_or(0);
+            for s in &d.slices {
+                elements.push(Element::from_dmx_slice(&d.name, base, s));
             }
         }
         StageMap {

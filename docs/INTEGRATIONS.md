@@ -162,7 +162,26 @@ single rule for exactly this purpose.
   whatever the layer stack composites into that canvas region. The
   `Input Source` string (observed: `0:1` for the composition, other indices for
   a single layer or an unassigned input) is stored raw and not interpreted.
-* **Nothing is written back.** SYNC CORE only reads these files.
+* **DMX Lumiverses** (`DmxScreen`, `DmxSlice`, `OutputDeviceDmx`) are read as
+  well: fixture definition UUID, start channel, pixel block (size, colour
+  format, distribution, gamma), the canvas region each fixture samples, and the
+  Lumiverse's framerate, delay, subnet and universe. Element names come from a
+  real preset with a Lumiverse added by hand in **Arena 7.29.0 (rev 33052)**,
+  which ships as a test fixture. Arena counts channels across the Lumiverse and
+  starts a fixture in the next universe rather than splitting it, which
+  `DmxSlice::universe_offset_and_address` follows.
+* **Writing:** `sc_stage::lumiverse` can add a Lumiverse to an existing preset
+  so Resolume drives the lamps from pixels of the composition, which lets a
+  light chase run with no console at all. It inserts one `DmxScreen` block
+  before `</screens>` and leaves every other byte of the file untouched, so the
+  video screens, their warps and their outputs cannot change; a test asserts
+  exactly that. The fixture *definition* is not in the preset, only a UUID
+  reference, so a plan must name a definition that exists in the Fixture Editor
+  library of the machine that loads the file. **Verification state: generated
+  files are parsed back by this crate, but none has been loaded into Arena
+  yet** – import one and check the addresses before a show.
+* **Nothing else is written back.** Apart from that one added block, SYNC CORE
+  only reads these files.
 
 ## MadMapper (output)
 

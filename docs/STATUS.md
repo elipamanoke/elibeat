@@ -121,6 +121,9 @@ the file format and why there is no API for it.
 | Cyclic groups (360° pillar, ring of lamps) | ✅ | ordered by angle; a sweep closes without a gap | – |
 | Stage profiles for an event series (save and reload a setup) | ✅ | reattaches by id, then label, then screen name, because Resolume renumbers ids on every rebuild; lamps are owned by the profile; unmatched entries are reported, not dropped | – |
 | Fixture import/export (MVR, which MagicQ and other visualisers read) | ❌ | the exchange format is settled, the importer is not written | – |
+| Resolume DMX Lumiverse: reading fixtures, pixel blocks, start channels, output settings | ✅ | parsed from a **real preset** with a Lumiverse added by hand (Arena 7.29.0 rev 33052), shipped as a fixture | file verified |
+| Lumiverse fixtures become stage elements with universe, address and channels | ✅ | channels past 512 roll into the next universe, as Arena does | – |
+| Writing a Lumiverse into a preset (lamps driven by canvas pixels, no console) | 🧪 | inserted into the user's own file, every other byte untouched (asserted); read back by this crate's parser; **no generated file has been loaded into Arena yet** | not yet |
 | Looks (per-slice content placement, StageFlow-style) | ❌ | needs the render side, i.e. the Resolume plugin | – |
 | Stage tab in the desktop app (slice map, room plan, placement, groups, step grid, profiles) | 🟡 | built and checked in the browser simulation against the real club preset (screenshot review); not yet run in the Tauri shell with the engine | no |
 | Live step indicator in the grid (driven by the engine clock) | ✅ | display only; nothing is sent | – |

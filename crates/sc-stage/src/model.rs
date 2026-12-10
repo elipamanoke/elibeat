@@ -147,6 +147,100 @@ pub struct OutputDevice {
     pub fullscreen: Option<bool>,
 }
 
+/// A pixel block of a DMX fixture: how many pixels it has and in which
+/// colour format, as the Fixture Editor defines it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PixelBlock {
+    pub width: u32,
+    pub height: u32,
+    /// `rgb`, `rgbw`, `w` and so on, verbatim from the file.
+    pub color_format: String,
+    /// Pixel order inside the block, as Resolume stores it.
+    pub distribution: i32,
+    pub gamma: f64,
+}
+
+impl PixelBlock {
+    /// Channels per pixel, derived from the colour format. Unknown formats
+    /// count their letters, which is right for the usual rgb/rgbw/rgbaw.
+    pub fn channels_per_pixel(&self) -> u16 {
+        match self.color_format.to_lowercase().as_str() {
+            "" => 1,
+            other => other.chars().count() as u16,
+        }
+    }
+    pub fn pixels(&self) -> u32 {
+        self.width.max(1) * self.height.max(1)
+    }
+    pub fn channels(&self) -> u32 {
+        self.pixels() * self.channels_per_pixel() as u32
+    }
+}
+
+/// One fixture placed in a Lumiverse: it samples a region of the composition
+/// canvas and sends those pixels out as DMX.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DmxSlice {
+    pub unique_id: String,
+    pub name: String,
+    pub enabled: bool,
+    /// UUID of the fixture *definition* in Resolume's Fixture Editor library.
+    /// The definition itself is not in this file.
+    pub fixture_uuid: Option<String>,
+    /// UUID of this instance.
+    pub instance_uuid: Option<String>,
+    /// 1-based channel of the first pixel, counted across the Lumiverse.
+    pub start_channel: u32,
+    /// Region of the composition canvas this fixture takes its colours from.
+    pub input_rect: Quad,
+    pub pixels: Option<PixelBlock>,
+}
+
+impl DmxSlice {
+    pub fn canvas_bounds(&self) -> Rect {
+        self.input_rect.bounds()
+    }
+    /// Universe offset and 1-based address inside it, following Resolume's
+    /// rule that a fixture crossing the 512-channel boundary starts in the
+    /// next universe.
+    pub fn universe_offset_and_address(&self) -> (u16, u16) {
+        let zero = self.start_channel.saturating_sub(1);
+        ((zero / 512) as u16, ((zero % 512) + 1) as u16)
+    }
+    pub fn channels(&self) -> u32 {
+        self.pixels.as_ref().map(PixelBlock::channels).unwrap_or(0)
+    }
+}
+
+/// Where a Lumiverse sends its DMX.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DmxOutput {
+    pub name: String,
+    pub device_id: String,
+    pub framerate: Option<f64>,
+    /// Output delay in ms, as Resolume labels it.
+    pub delay: Option<f64>,
+    /// `TT_DISABLED` when no target is set yet.
+    pub target_ip: Option<String>,
+    pub subnet: Option<u16>,
+    pub universe: Option<u16>,
+}
+
+/// A DMX Lumiverse: Resolume's virtual set of universes, holding the fixtures
+/// that are driven by pixels of the composition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DmxScreen {
+    pub unique_id: String,
+    pub name: String,
+    pub lumiverse_id: Option<i32>,
+    pub enabled: bool,
+    pub hidden: bool,
+    pub auto_span: bool,
+    pub align_output: bool,
+    pub slices: Vec<DmxSlice>,
+    pub output: Option<DmxOutput>,
+}
+
 /// One screen of the Advanced Output: one output device, one or more slices.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Screen {
