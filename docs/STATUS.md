@@ -160,16 +160,62 @@ not have to run alongside it.
 | Track matching across re-exports | signature artist + title + duration (±1 s) | ✅ | not rekordbox IDs, which change per export |
 | Outputs: MIDI, OSC, DMX (Art-Net/sACN) | shared trigger actions | ✅ | templates: track_title, track_artist, track_beat, player_number, player_bpm, phrase_kind, cue_name |
 | Expressions / scripting (Clojure in BLT) | – | ❌ | templated arguments and filters instead; no user code in the real-time path |
-| Ableton Link | – | ❌ | all mature implementations are GPL; needs a licence decision |
+| Ableton Link | Ableton Link source + leader | ✅ / 🟡 | section L |
 | Carabiner / MIDI clock out / tempo to lighting | existing generators | ✅ | MIDI clock, OSC tempo, DMX beat channels (section E/F) |
 | Firing ahead of the beat (lookahead per cue) | – | ❌ | show events fire when the beat packet arrives (+ output latency compensation) |
 | Player control (sync, master, fader start) | – | ❌ | deliberately not implemented |
+
+## J – Step sequencer (`sc-seq`, Sequencer tab)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Sequencers with lanes × steps, locked to the master clock | ✅ | 1/2/3/4/6/8 steps per beat; several sequencers run in parallel ("layers"); steps are predicted in the look-ahead window and sent on the grid like grid rules (test: 125 ms grid at 120 BPM, every step exactly once) |
+| Step velocity | ✅ | 0…1 per step; `velocity` argument for OSC/CC/DMX, MIDI note velocity scaled |
+| Pattern chain with repeats per pattern | ✅ | after `repeats` passes the next pattern follows; after the last: loop / repeat last / stop |
+| Start on next bar, jump to a pattern at pattern end / next bar / next step | ✅ | jump is shown as queued until it takes effect |
+| Envelopes per lane (attack / hold / release, beats or ms, linear / exponential / smooth) | ✅ | rendered at 1…200 Hz as OSC float, MIDI CC or DMX channel; retrigger restarts; resting value sent exactly at the end of the release; only changed values are sent |
+| Live editing | ✅ | saving keeps running sequencers at their chain position |
+| Sequencer UI (grid, velocity, chain with pass counter, lane targets, envelope editor + preview) | 🧪 | verified in the browser simulation; not yet against a real Resolume/ONYX/MagicQ |
+| Start/stop/jump from a MIDI controller | ✅ | via controller bindings (section K) |
+| Swing, probability, per-step parameter locks | ❌ | |
+
+## K – Hardware controllers (`sc-control`, Controllers tab)
+
+Hardware not yet tested on real devices: all bytes come from the vendors'
+programmer documents (see INTEGRATIONS → "MIDI controllers").
+
+| Feature | Status | Notes |
+|---|---|---|
+| Profiles: APC mini mk2, APC40 mkII, Launchpad X, Launch Control XL, Launch Control XL 3, Launch Control 3, generic | ✅ / 🟡 | Launch Control XL 3 and Launch Control 3 in DAW mode with RGB LEDs and the screen showing tempo, source, bar.beat and sync state (messages tested byte for byte against both programmer's guides; Launch Control 3 from its programmer's reference guide v1.1, not yet tried on the device; Page/Track/Function/Mode are learned, their numbers are not in the document); layouts and note/CC numbers from the vendor PDFs; APC40 clip-grid orientation is not documented (option *flip clip grid* + IDENTIFY); Launch Control XL factory template numbers are not in its document → every control is learned |
+| MIDI learn, monitor, identify (light one control white for 1 s) | ✅ | learned inputs are stored per controller in the config |
+| One control → several programs | ✅ | per binding: SYNC CORE commands + press/release actions to any outputs (OSC, MIDI, DMX) + value targets for faders/knobs/encoders |
+| SYNC CORE commands | ✅ | tap, beat/downbeat now, ÷2/×2, nudge, arm/disarm/toggle, clock stop/resume, fire rule, sequencer start/stop/toggle/jump/stop-all |
+| LED feedback (binding colour; pressed / beat / downbeat / armed / sequencer running / pattern playing, queued pattern blinks) | ✅ | Akai RGB palette (128 entries from the APC mini mk2 document, identical in the APC40 document), Launchpad X RGB SysEx, Launch Control XL red/green; only changed LEDs are sent, 30 Hz; blink locked to the beat phase |
+| Hot-plug | ✅ | ports are retried every 2 s; LEDs are re-sent after reconnect |
+| Controllers tab: drawing coloured by binding, binding editor, "button → functions" table filterable by program / 2+ programs | 🧪 | verified in the browser simulation |
+| Encoders (APC40 tempo/cue relative) | ✅ | accumulated into 0…1 |
+| Pages / banks, shift layer, MIDI thru to other software | ❌ | |
+| Real-hardware test | ❌ | waiting for the devices |
+
+## L – Ableton Link (`sc-engine/src/link.rs`, Sources tab)
+
+Official Ableton Link SDK via `rusty_link` 0.4.9 (abl_link C wrapper). Because
+of it SYNC CORE is licensed GPL-3.0-or-later (README → License).
+
+| Feature | Status | Notes |
+|---|---|---|
+| Enable/disable live, peer count, session tempo and phase | ✅ | wording per the SDK's integration guidelines ("Ableton Link", "Enabled"/"Disabled") |
+| **Lead**: session tempo + bar phase follow the master clock while it is locked to DJ Link / ShowKontrol / audio / MIDI clock / MTC | ✅ | tested against the real SDK (tempo exact, phase < 2 ms); phase re-aligned only above 1.5 ms error, at most every 250 ms; manual tempo never leads, so joining never overrides an existing session (test plan TEMPO-2/-5) |
+| **Source**: session with peers → `ableton_link` observations in the arbitration | 🟡 | tempo folded by powers of two into 40…300 BPM (TEMPO-4); two-peer test needs IP multicast, which neither the build sandbox nor the GitHub runners provide → marked `#[ignore]` (approved by the user), run it on a real machine with `cargo test -p sc-engine -- --ignored follows_a_peer` |
+| Start Stop Sync | 🟡 | leader sets "playing"; follower reports it; not tested with a peer |
+| Lead offset (ms) | ✅ | shifts the session's beats against the master clock |
+| Link test plan with LinkHut / Ableton Live | ❌ | to do on a real network |
 
 ## H – User interface
 
 | Feature | Status | Notes |
 |---|---|---|
-| Desktop app (Tauri 2, React 19), dark live UI | ✅ | built and run under Linux/X11 with the real engine; Windows/macOS installers built by GitHub Actions (`release.yml`), unsigned, not yet run on a real Windows/Mac show machine. Output timing verified on Windows (CI VM, p95 79 µs); **macOS timing unverified** – the GitHub macOS VM cannot run threads on time (see TESTING.md) |
+| Desktop app (Tauri 2, React 19), dark live UI | ✅ | built and run under Linux/X11 with the real engine; Windows/macOS installers built by GitHub Actions (`release.yml`), unsigned, not yet run on a real Windows/Mac show machine. Output timing verified on Windows (CI VM, p95 79 µs); macOS wake-up precision verified on a real Apple Silicon Mac (worst 0.37 ms, `timing-probe`); the GitHub macOS VM cannot run threads on time, so its timing tests are informational (see TESTING.md) |
 | Big BPM, bar.beat.16th, beat lights, phase bars | ✅ | |
 | Waveform, spectrum, band onset meters | ✅ | |
 | Devices, sources, DJ Link players, outputs (arming), triggers, settings, log, metrics | ✅ | |

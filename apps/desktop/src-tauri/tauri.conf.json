@@ -28,7 +28,7 @@
     "active": true,
     "targets": "all",
     "publisher": "SYNC CORE contributors",
-    "copyright": "MIT OR Apache-2.0",
+    "copyright": "GPL-3.0-or-later",
     "category": "Music",
     "shortDescription": "Real-time audio & DJ show synchronization engine",
     "longDescription": "SYNC CORE builds a musical master clock from audio analysis, Pro DJ Link, ShowKontrol, MIDI clock and manual input and drives lighting and video software via OSC, MIDI, Art-Net and sACN.",

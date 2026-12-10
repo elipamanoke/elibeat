@@ -7,7 +7,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["device", "midi"]
+default = ["device", "midi", "link"]
+# Ableton Link through the official SDK (GPL-2.0-or-later; needs CMake and a C++ compiler).
+link = ["dep:rusty_link"]
 device = ["sc-audio-io/device"]
 asio = ["sc-audio-io/asio"]
 jack = ["sc-audio-io/jack"]
@@ -30,6 +32,8 @@ sc-stage = { workspace = true }
 sc-track = { workspace = true }
 sc-rekordbox = { workspace = true }
 sc-show = { workspace = true }
+sc-seq = { workspace = true }
+sc-control = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 crossbeam-channel = { workspace = true }
@@ -37,3 +41,4 @@ parking_lot = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
 midir = { workspace = true, optional = true }
+rusty_link = { version = "0.4.9", optional = true }

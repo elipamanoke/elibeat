@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { ArbitrationMode, EngineStatus, LogEntry, SourceKind, TriggerRule, EngineConfig } from "../types";
+import type { ArbitrationMode, EngineStatus, LogEntry, SourceKind, TriggerRule, EngineConfig, LinkSettings } from "../types";
 import { SOURCE_LABEL } from "../types";
 
 export function SourcesPanel({ status, config }: { status: EngineStatus; config: EngineConfig | null }) {
@@ -36,6 +36,7 @@ export function SourcesPanel({ status, config }: { status: EngineStatus; config:
           </tbody>
         </table>
       </section>
+      <AbletonLinkCard status={status} config={config} />
       <section className="card">
         <h3>Pro DJ Link <small>{dj.enabled ? `ports ${dj.bound_ports.join("/")} · ${dj.packets} packets` : "disabled"}</small></h3>
         {dj.errors.map((e) => <p key={e} className="err">{e}</p>)}
@@ -186,5 +187,46 @@ export function LogPanel({ entries, status }: { entries: LogEntry[]; status: Eng
         </div>
       </section>
     </div>
+  );
+}
+
+const LINK_DEFAULT: LinkSettings = { enabled: false, quantum: 4, lead: true, start_stop_sync: false, lead_offset_ms: 0 };
+
+/** Ableton Link settings. Wording per the Ableton Link integration guidelines: name "Ableton Link", state "Enabled" / "Disabled". */
+function AbletonLinkCard({ status, config }: { status: EngineStatus; config: EngineConfig | null }) {
+  const [s, setS] = useState<LinkSettings>(config?.link ?? LINK_DEFAULT);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { if (config?.link) setS(config.link); }, [config?.link]);
+  const v = status.link;
+  const apply = async (n: LinkSettings) => {
+    setS(n);
+    try { await api.setLink(n); setErr(null); } catch (e) { setErr(String(e)); }
+  };
+  if (v && !v.available) return <section className="card"><h3>Ableton Link</h3><p className="hint">This build was made without Ableton Link.</p></section>;
+  return (
+    <section className="card">
+      <h3>Ableton Link</h3>
+      <div className="linkrow">
+        <span>Ableton Link</span>
+        <button className={s.enabled ? "sel" : ""} onClick={() => apply({ ...s, enabled: !s.enabled })}>{s.enabled ? "Enabled" : "Disabled"}</button>
+        {s.enabled && v && (
+          <span className="hint">
+            {v.peers} {v.peers === 1 ? "Link" : "Links"} · {v.tempo.toFixed(2)} BPM
+            {" · "}<span className="linkphase">{Array.from({ length: s.quantum }, (_, i) => <i key={i} className={Math.floor(v.phase) === i ? "on" : ""} />)}</span>
+            {v.leading ? " · leading" : v.peers > 0 ? " · following" : ""}
+          </span>
+        )}
+      </div>
+      <div className="linkopts">
+      <label className="chk"><input type="checkbox" checked={s.lead} onChange={(e) => apply({ ...s, lead: e.target.checked })} /> Lead the session while the master clock is locked to DJ Link / ShowKontrol / audio / MIDI (manual tempo never leads)</label>
+      <label className="chk"><input type="checkbox" checked={s.start_stop_sync} onChange={(e) => apply({ ...s, start_stop_sync: e.target.checked })} /> Start Stop Sync</label>
+      <label>Quantum (beats)
+        <select value={s.quantum} onChange={(e) => apply({ ...s, quantum: +e.target.value })}>{[1, 2, 3, 4, 6, 8, 16].map((q) => <option key={q} value={q}>{q}</option>)}</select>
+      </label>
+      <label>Lead offset (ms)<input type="number" step={0.5} value={s.lead_offset_ms} onChange={(e) => apply({ ...s, lead_offset_ms: +e.target.value })} /></label>
+      </div>
+      <p className="hint">When other peers are in the session (Ableton Live, Resolume, Traktor …) Ableton Link is also a timing source; its rank is set in the priority list above.</p>
+      {err && <p className="err">{err}</p>}
+    </section>
   );
 }

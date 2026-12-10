@@ -238,6 +238,64 @@ single rule for exactly this purpose.
   `/sync-core/bpm`, `/sync-core/drop` – assign with OSC learn. The OSC state
   stream (`/sync-core/phase` etc.) gives continuous ramps for modulation.
 
+## MIDI controllers (Akai, Novation) – input + LED feedback
+
+Facts taken from the vendor documents the user supplied (not from memory):
+
+| Device | Document | Used facts |
+|---|---|---|
+| APC mini mk2 | *APC mini mk2 – Communication Protocol v1.0* (Akai) | pads note 0x00 (bottom-left)…0x3F (top-right); track buttons 0x64–0x6B, scene 0x70–0x77, shift 0x7A; faders CC 0x30–0x38; RGB LED = note-on, channel 0–6 brightness 10–100 %, velocity = 128-colour palette; single LEDs 0 off / 1 on / 2 blink; introduction SysEx `F0 47 7F 4F 60 00 04 00 …` |
+| APC40 mkII | *APC40 Mk2 Communications Protocol v1.2* (Akai) | introduction `F0 47 7F 29 60 00 04 42 …` (Alternate Ableton Live mode); clip launch notes 0x00–0x27, scene 0x52–0x56; per-track buttons on channel = track; faders CC 7 ch 1–8, master CC 0x0E, crossfader 0x0F, knobs CC 0x10–0x17 / 0x30–0x37; tempo 0x0D and cue 0x2F relative; same palette as the APC mini mk2. **Not documented:** whether note 0x00 is the top or bottom clip row → *flip clip grid* |
+| Launchpad X | *Launchpad X Programmer's Reference Manual* (Novation) | use the second port ("LPX MIDI"); programmer mode `F0 00 20 29 02 0C 0E 01 F7` (back: `…0E 00 F7`); grid notes 11–88 (row 1 bottom), side CC 19…89, top CC 91–98, logo 99; RGB SysEx `F0 00 20 29 02 0C 03 03 <index> <r> <g> <b> F7` (0–127) |
+| Launch Control XL | *Launch Control XL Programmer's Reference Guide* (Novation) | LED SysEx `F0 00 20 29 02 11 78 <template> <index> <value> F7`; value = 16·green + red + 12; LED indices 0–23 knobs, 24–31/32–39 buttons, 40–47 side/navigation; templates 0–7 user, 8–15 factory. The factory template's note/CC numbers are **not** in the document → learn |
+
+## Ableton Link (input + output)
+
+* **Implementation:** official Link SDK (Ableton AG, dual licence GPL-2.0-or-later /
+  proprietary) through the `rusty_link` crate 0.4.9, which builds the SDK's C
+  wrapper `abl_link` with CMake. SYNC CORE uses it under the GPL; therefore the
+  whole project is GPL-3.0-or-later. Build needs CMake, a C++ compiler and
+  libclang (bindgen); GitHub's macOS/Windows/Ubuntu runners have them.
+* **Guidelines** (`Ableton Link Guidelines.pdf` in the SDK): the name is always
+  "Ableton Link" (two words, capital A and L), its state is "Enabled"/"Disabled";
+  no badge or logo is used in the app.
+* **Test plan** (`TEST-PLAN.md` in the SDK): TEMPO-2/-5 (enabling never changes an
+  existing session / own tempo) are met by "manual tempo never leads"; TEMPO-4
+  (20…999 BPM) by power-of-two folding. The rest needs LinkHut on a real network.
+
+Launch Control 3 family (documents supplied by the user):
+
+| Device | Document | Used facts |
+|---|---|---|
+| Launch Control XL 3 | *Launch Control XL 3 programmer's reference guide* v1.0 (Novation) | SysEx header `F0 00 20 29 02 15`; DAW mode on `9F 0C 7F` / off `9F 0C 00` on the DAW port; DAW-mode CC map (p.9 figure): encoders 13–20 / 21–28 / 29–36 and faders 5–12 on channel 16, buttons 37–44 / 45–52, Solo/Arm 65, Mute/Select 66, Function 104, Page 106/107, Track 103 (◀) / 102 (▶), Record 118, Play 116 on channel 1, Shift CC 63 on channel 7, Mode n/a; LED colour by CC on channel 1 (palette only as an image) or RGB SysEx `… 01 53 <index> <R> <G> <B> F7`. Screen: the same messages as the Launch Control 3 (p.13–14), device byte 15h. Port names from the user guide: "LCXL3 …", Windows MIDIIN2/MIDIOUT2. **Not stated:** RGB component range (0–127 assumed, 7-bit SysEx), hardware blink |
+| Launch Control 3 | *Launch Control 3 programmer's reference guide* v1.1 and *user guide* v1.1 (Novation) | SysEx header `F0 00 20 29 02 16`; DAW mode on `9F 0C 7F` / off `9F 0C 00` on the DAW port (p.8); DAW-mode CC map (p.9 figure): encoders 13–20 / 21–28 on channel 16, buttons 37–44 on channel 1, Shift CC 63 on channel 7 (feature control 3Fh, p.17); LED colour by CC on channel 1 (palette p.12, only as an image) or RGB SysEx `… 01 53 <index> <R> <G> <B> F7`, encoder LEDs by their absolute-mode index (p.12); screen by SysEx (p.13–15): configure `… 04 <target> <config> F7`, text `… 06 <target> <field> <ASCII> F7`; SYNC CORE uses the stationary display 35h with arrangement 2 (title, name, value; config 62h keeps the device's own temporary displays) and brings it up with 7Fh; bitmaps are not used. Port names from the user guide p.54: "LC3 DAW" (macOS), MIDIIN2/MIDIOUT2 (LC3 1 MIDI) (Windows). **Not stated:** numbers of Page, Track, Function and Mode in DAW mode (learned), RGB component range (0–127 assumed, 7-bit SysEx), hardware blink. Mode 8 (user guide appendix p.66: encoders CC 13–28, buttons CC 37–44, channel 16) is no longer used |
+
+## Pulse by Hybrid Constructs (reference only, not integrated)
+
+Read from the vendor pages via web search (the site itself is blocked from the
+build environment): beat detection from system audio or line-in with downbeat;
+holds tempo through breaks (shown grey); tap / resync / half / double, a tap
+always overrides the detector; "Classic" mode keeps the tempo within ±10 BPM of
+the last tap and never moves the downbeat by itself, a DETECT button suggests a
+new tempo; outputs Ableton Link, MIDI clock + mappable MIDI, OSC and "PulseNet"
+(beat shared with every machine on the network); grandMA3 and Resolume
+plugins; latency compensation; custom colours. Sources:
+hybridconstructs.com/pulse, /pulse/whats-new, /support/pulse/overview,
+/support/pulse/audio-preferences, /product/pulsecontrol, /product/pulsecolor.
+Ideas adopted into the ROADMAP (phase 11), no code or protocol taken.
+
+## HeadsUp by Hybrid Constructs (reference only, not integrated)
+
+Read from the vendor's site/search snippets (the site itself was not reachable
+from the build environment): a timecode monitor for live shows. Cues are marked
+on the audio track; LTC, MTC or Art-Net timecode (or an internal clock) runs
+the show; each department (lighting, video, stage manager) sees only its own
+cues with a countdown (last 3 s counted); any browser on the local network is a
+display; acts can be pushed back and later cues follow; notes to all screens or
+one department; the server runs locally (no internet). macOS and Windows.
+Its network protocol is not published, so SYNC CORE does not talk to HeadsUp;
+the peer link in ROADMAP phase 10 is SYNC CORE's own design with similar goals.
+
 ## Generic protocols (verified by byte-layout tests)
 
 * **Art-Net 4 ArtDmx** – "Art-Net\0", OpCode 0x5000 LE, ProtVer 14,

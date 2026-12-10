@@ -75,6 +75,12 @@ pub struct EngineStatus {
     /// Loaded track, position and show state per player.
     pub players: Vec<PlayerTrackView>,
     pub show: ShowStatus,
+    /// Step sequencers: running, chain position, queued jump.
+    pub sequencers: Vec<sc_seq::SeqStatus>,
+    /// Hardware controllers: connection, learn, last touched controls.
+    pub controllers: crate::controllers::ControllersStatus,
+    /// Ableton Link session view.
+    pub link: crate::link::LinkView,
     pub stage: StageStatus,
 }
 

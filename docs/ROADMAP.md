@@ -13,6 +13,7 @@
 | 7 | ShowKontrol/TCNet, MIDI clock/MTC input, engine runtime, CLI | done (TCNet simulated) |
 | 8 | Desktop UI (Tauri + React) | done (Linux build verified) |
 | 8b | Track-aware show control (BLT feature set): dbserver metadata, rekordbox import, show engine, Players/Show UI | done (simulated) |
+| 8c | Step sequencer (lanes, patterns, chain repeats, envelopes) | done (simulated) |
 | 9 | Field validation with real equipment, packaging, soak tests | **open** (installers via CI done) |
 
 ## Next steps (priority order)
@@ -42,6 +43,57 @@ its own working list in [TODO.md](TODO.md).
 6. Soak test harness (hours, CPU-stress, network loss injection) in CI.
 7. Supervisor process that restarts the engine and restores arming state
    only after an explicit confirmation.
+
+## Phase 10 – planned (requested Dec 2026)
+
+Order of implementation; each item gets its own status rows when built.
+
+1. **Fusion UI** (design canvas 6a–6c, approved): theme system (Neon default,
+   Graphite, Nacht, Orbit, own colours), Graphite top bar + modules, always-on-top
+   mini window (bar / ring), layout editor (12-column grid, presets, per show).
+2. **Target browser – Resolume.** Resolume Arena/Avenue 7.8+ has a documented
+   REST API + WebSocket on its webserver (enabled in Preferences → Webserver);
+   `GET /api/v1/composition` returns layers, clips, columns, groups (7.19+) and
+   decks — clip details only for the active deck (Resolume forum). SYNC CORE
+   reads it, shows the composition as a tree and turns a pick into an OSC
+   action (`/composition/layers/N/clips/M/connect`, …) or a sequencer lane.
+   Paths are taken from the API reference of the installed version, not guessed.
+3. **Target browser – ONYX / MagicQ / MadMapper.** Only where the product
+   documents a way to *list* its content. Otherwise: user-maintained target
+   lists (name → OSC/MIDI address) with import from CSV; ONYX and MagicQ OSC
+   playback addresses as presets. To be checked per product before building.
+4. **MIDI controller mapping** — ✅ built (STATUS K) for APC40 mkII, APC mini
+   mk2, Launchpad X, Launch Control XL + generic; open: pages/shift layer, MIDI
+   thru, real-hardware test. Original plan: (Akai APC/MPD/MPK, Novation Launchpad/Launch
+   Control): MIDI learn; one button → several actions in several programs
+   (SYNC CORE functions, OSC to Resolume, MIDI to ONYX …); a controller view
+   that shows every button with its functions and colour; LED feedback where
+   the vendor publishes the protocol (Launchpad programmer's reference, APC
+   protocol docs); MIDI thru to the lighting/video software.
+5. **Peer link between SYNC CORE instances** (inspired by HeadsUp, see
+   INTEGRATIONS): discovery on the LAN, one instance leads, others follow
+   the clock and show shared cues with countdowns, department filters
+   (light / video / stage), messages to all or one department; optional
+   browser clients. Own UDP/WebSocket protocol, documented in INTERFACES.
+
+## Phase 11 – ideas from Pulse (Hybrid Constructs), planned
+
+From the analysis in INTEGRATIONS → "Pulse". Own implementation, nothing copied.
+
+1. **Tap-lock ("classic") mode** for the audio source: after a tap, detection
+   may only move the tempo within ±N BPM of the tapped tempo and never shifts
+   the downbeat by itself; a DETECT button/command offers the detector's tempo
+   as a suggestion the operator accepts.
+2. **"Manual always wins"**: a tap/beat-now/downbeat-now overrides the active
+   source until the detector agrees again (today manual is a normal source in
+   the priority list).
+3. **Lost-beat indication**: freewheel shown as a clear grey state on beat
+   lights, mini window and controller LEDs (data is already in the status).
+4. **Beat sharing over the network** as part of the peer link (phase 10.5):
+   followers take tempo + beat phase + downbeat from a leader instance.
+5. **grandMA3 output preset** (OSC; addresses only from the MA3 manual).
+6. **Per-output latency in beats/frames** shown next to ms (video chains).
+7. **Ableton Link** — ✅ built (STATUS L) after the decision for GPL-3.0-or-later.
 
 ## Risks
 

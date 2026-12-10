@@ -171,7 +171,7 @@ function quickAction(kind: string, output: string, a: string, b: number, c: numb
   }
 }
 
-function ActionBuilder({ outputs, onAdd }: { outputs: string[]; onAdd: (a: Action) => void }) {
+export function ActionBuilder({ outputs, onAdd }: { outputs: string[]; onAdd: (a: Action) => void }) {
   const [kind, setKind] = useState("osc");
   const [out, setOut] = useState(outputs[0] ?? "");
   const [addr, setAddr] = useState("/composition/columns/1/connect");
@@ -194,7 +194,7 @@ function ActionBuilder({ outputs, onAdd }: { outputs: string[]; onAdd: (a: Actio
   );
 }
 
-const describeActions = (as: Action[]) => as.map((a) => `${a.type}→${a.output}${a.address ? ` ${a.address}` : ""}${a.note != null ? ` n${a.note}` : ""}`).join(", ") || "–";
+export const describeActions = (as: Action[]) => as.map((a) => `${a.type}→${a.output}${a.address ? ` ${a.address}` : ""}${a.note != null ? ` n${a.note}` : ""}`).join(", ") || "–";
 const filterLabel = (f: PlayerFilter) => (f.type === "player" ? `player ${f.player}` : f.type.replace("_", " "));
 
 function JsonEditor<T>({ value, onApply, onClose }: { value: T; onApply: (v: T) => void; onClose: () => void }) {

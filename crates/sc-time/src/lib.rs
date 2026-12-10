@@ -6,6 +6,8 @@
 //! epoch everywhere lets audio sample clocks, network packets and the output
 //! scheduler be compared directly.
 
+pub mod probe;
+
 use sc_types::MonoNs;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -62,7 +64,7 @@ pub fn secs_to_ns(s: f64) -> MonoNs {
 /// [`init_timing`]), and on macOS by a *fraction of the requested duration*
 /// (timer coalescing), which reaches tens of milliseconds for long sleeps.
 /// So we never block in one long piece: each sleep covers at most half of
-/// the time left before `spin_margin`, sleeps shorter than ~4 ms are taken
+/// the time left before `spin_margin`, sleeps up to 1 ms are taken
 /// whole, and the last `spin_margin` is spent spinning (with `spin_loop`
 /// hints and yields). Used by the output scheduler and the simulators.
 pub fn sleep_until_precise(deadline: MonoNs, spin_margin: Duration) {
@@ -89,6 +91,8 @@ pub fn sleep_until_precise(deadline: MonoNs, spin_margin: Duration) {
 /// system tick set by [`init_timing`] and can end up to ~2 ms late.
 pub const WAIT_SLACK: Duration = if cfg!(windows) {
     Duration::from_micros(2500)
+} else if cfg!(target_vendor = "apple") {
+    Duration::from_micros(1500)
 } else {
     Duration::from_micros(1000)
 };
@@ -96,12 +100,13 @@ pub const WAIT_SLACK: Duration = if cfg!(windows) {
 /// How long it is safe to block in one OS wait (sleep, channel or socket
 /// timeout) when `left` remains before the moment the caller must be awake.
 ///
-/// Long waits are halved so that a proportional overshoot (macOS timer
-/// coalescing) or a coarse timer tick (Windows) is caught by the next, shorter
-/// wait; waits up to 4 ms are returned unchanged.
+/// Waits are halved down to 1 ms so that a proportional overshoot (macOS
+/// timer coalescing: about a quarter of the wait, measured on Apple Silicon)
+/// or a coarse timer tick (Windows) is caught by the next, shorter wait; a
+/// wait of up to 1 ms is returned unchanged. A 100 ms wait costs ~8 wake-ups.
 #[inline]
 pub fn sleep_step(left: Duration) -> Duration {
-    const WHOLE: Duration = Duration::from_millis(4);
+    const WHOLE: Duration = Duration::from_millis(1);
     if left <= WHOLE {
         left
     } else {
@@ -207,17 +212,11 @@ mod tests {
 
     #[test]
     fn sleep_step_halves_long_waits() {
-        assert_eq!(
-            sleep_step(Duration::from_millis(3)),
-            Duration::from_millis(3)
-        );
-        assert_eq!(
-            sleep_step(Duration::from_millis(100)),
-            Duration::from_millis(50)
-        );
-        assert_eq!(
-            sleep_step(Duration::from_millis(6)),
-            Duration::from_millis(4)
-        );
+        let ms = Duration::from_millis;
+        let us = Duration::from_micros;
+        assert_eq!(sleep_step(us(800)), us(800));
+        assert_eq!(sleep_step(ms(3)), us(1500));
+        assert_eq!(sleep_step(us(1500)), ms(1));
+        assert_eq!(sleep_step(ms(100)), ms(50));
     }
 }

@@ -102,6 +102,8 @@ pub struct PlayerCtx {
     pub bpm: f64,
     pub phrase: String,
     pub cue: String,
+    /// Sequencer steps: the step's velocity 0…1 (0 elsewhere).
+    pub velocity: f32,
 }
 
 thread_local! {
@@ -119,6 +121,7 @@ fn template_value_p(v: &ArgValue, s: &ClockSnapshot, beat: i64, bpb: i64, p: &Pl
         ArgValue::PlayerBpm => OscArg::Float(p.bpm as f32),
         ArgValue::PhraseKind => OscArg::Str(p.phrase.clone()),
         ArgValue::CueName => OscArg::Str(p.cue.clone()),
+        ArgValue::Velocity => OscArg::Float(p.velocity),
         ArgValue::Int(i) => OscArg::Int(*i),
         ArgValue::Float(f) => OscArg::Float(*f),
         ArgValue::Str(x) => OscArg::Str(x.clone()),

@@ -103,5 +103,16 @@ cd apps/desktop && npm install && npx tauri dev
 
 ## License
 
-MIT OR Apache-2.0. Third-party protocol knowledge is credited in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md);
-no GPL code is included.
+SYNC CORE is free software under the **GNU General Public License v3.0 or later**
+(see [LICENSE](LICENSE)). Anyone who receives the app may use, study, change and pass
+it on; whoever distributes it (also modified) must pass the complete source on under
+the same licence.
+
+The GPL is required by **Ableton Link**, which is built in through the official
+SDK (Ableton AG, GPL-2.0-or-later; via the `rusty_link` crate). All other
+dependencies are under GPL-compatible permissive licences (MIT, Apache-2.0, BSD,
+ISC, Zlib, MPL-2.0, Unicode). Third-party protocol knowledge is credited in
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+Building without Ableton Link: `--no-default-features` on `sc-engine`/the CLI
+leaves the `link` feature out.
