@@ -111,25 +111,48 @@ the rig is doing, against the engine that is actually sending.
 
 ## Known weak points
 
-- [ ] **Unreproduced test failure**: one of eight full `cargo test
-      --workspace` runs on 2026-12-10 reported failures that seven reruns did
-      not show. Which test is unknown. Suspects: the timing-bound end-to-end
-      tests on a 2-core machine. Loop the suite, capture the name, fix or
-      widen with a reason.
+- [ ] **Timing test that fails on a busy or shared machine:
+      `sc-time::tests::precise_sleep_is_precise`** (worst of 20 wake-ups
+      must be under 300 µs). This is the unreproduced failure of
+      2026-12-10: looping the whole suite twelve times in the review caught
+      it in two runs (worst wake-ups 0.39 and 2.4 ms), both while other
+      builds ran. Run alone 40 times it failed 3 times idle and 38 times
+      with all four cores busy. CI runs the suite with `--test-threads=1`
+      and has been green; a plain `cargo test --workspace` on a loaded
+      laptop is what trips it. Not widened in the review (tests are not
+      weakened without a decision): either keep it and run timing tests
+      only on a quiet machine, or measure a percentile instead of the
+      worst case. Two more runs of the same loop failed elsewhere
+      (`udp_timing`, the DJ Link loopback, and the end-to-end stage test
+      finding Art-Net port 6454 taken), each while a second test run was
+      going on in parallel on the same machine.
 - [ ] **Energy is a heuristic** (silence 0, break 0.3, groove 0.7, plus kick
       density). Never judged on a real night. Record a set, log the value
       against the music, tune or replace.
 - [ ] **`inject` (a whole new Lumiverse) crashed Arena 7.29 twice**; only
-      `add_to_lumiverse` is confirmed. Either find Arena's `idHash` rule or
-      remove `inject` from the UI path.
-- [ ] `render_slices` counts `{index}` over all slices, so with
-      `physical_only` the first sent slice may be `/2/`. Decide whether index
-      means "position in the file" (stable across settings) or "position
-      among sent slices", document it, test it.
-- [ ] `thin()` decides what to switch off by comparing float levels for
-      equality; two layers that put the same level on one element can switch
-      each other's element off. Track ownership per layer instead.
+      `add_to_lumiverse` is confirmed. The `add_lumiverse` example no longer
+      falls back to it (2026-12-10 review); the desktop app does not call
+      it. Find Arena's `idHash` rule or remove `inject`.
+- [ ] **A step change reaches the lamps up to one frame after the beat.**
+      Frames go out at 40 Hz from the core loop, not on the beat grid; the
+      end-to-end test measures each change 2.6 to 26.2 ms after the beat.
+      Fix: put frames on a grid of the beat (for example 20 per beat, so
+      sixteenths land on a frame) and schedule each at its exact time; the
+      output scheduler is already precise to well under a millisecond.
+- [ ] **A quantised cue called while the clock stands** waits for its grid
+      point until the clock runs again; after a resume it lands on the next
+      bar, as if the press had come then. If the music never comes back it
+      never lands. Decide: take over at once while stopped, or keep waiting.
 - [ ] `layer_at` resolves every step of a pattern on every frame to collect
-      leads. Fine for tens of elements; measure with a few hundred pixels.
+      leads, and the cost grows faster than the rig: fine for the club's
+      four bars, worth a benchmark test before a rig of thousands of pixels,
+      since it runs in the engine core loop.
+- [ ] A fixture marked disabled is not written at all, so its channels keep
+      whatever was last sent while it was enabled. Switching the whole show
+      off is handled (every lamp goes to 0); a single fixture is not.
+      Decide whether disabled means "dark" or "not ours".
+- [ ] The past-channel-512 check counts the colour channels written, not
+      the fixture's footprint (`channels`). No file seen yet where the two
+      differ; a profile with extra channels (dimmer, strobe) would show it.
 - [ ] The slice OSC address is user-mapped and has never been received by
       Resolume or MadMapper. First real receiver goes into INTEGRATIONS.md.

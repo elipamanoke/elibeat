@@ -199,9 +199,12 @@ single rule for exactly this purpose.
   and its DMX output once in Arena (Output, Advanced, add a DMX Lumiverse),
   export, and SYNC CORE adds only `DmxSlice` blocks to it. Then nothing is
   invented but each slice's `uniqueId`, which continues after the highest id
-  already in the file, and its instance uuid. `inject`, which writes a whole
-  new Lumiverse, is kept for the case where Arena turns out to accept an
-  invented device identity, and is documented as unconfirmed.
+  already in the file, and its instance uuid. An id the plan brings itself is
+  refused if the file already has it, and so is a Lumiverse name that two
+  screens share (both tested). `inject`, which writes a whole new Lumiverse,
+  is kept for the case where Arena turns out to accept an invented device
+  identity, and is documented as unconfirmed; the `add_lumiverse` example
+  runs it only when told to with `--new-lumiverse`, never by default.
 * **What is proven without Arena:** fed the ids of a hand-made Lumiverse, the
   generator reproduces that block **byte for byte**; an independent XML parser
   confirms the written file is well formed and that the only added elements are
@@ -215,7 +218,10 @@ single rule for exactly this purpose.
   the addresses before a show.
 * **Playing a stage show into Resolume:** the video slices are addressed over
   OSC with a template the user maps (default `/sync-core/slice/{index}/level`,
-  one float 0..1 per slice, `{id}`, `{label}` and `{screen}` also available).
+  one float 0..1 per slice, `{id}`, `{label}` and `{screen}` also available;
+  `{index}` is the slice's position among all video slices in file order, so
+  it does not change when another slice is switched off or left out as not
+  physical, tested).
   Resolume exposes layers, clips and columns over OSC, but no address for a
   single Advanced Output slice, so this is **user-mapped**, never presented as
   a Resolume address. The lamps of a Lumiverse do not need it: SYNC CORE sends
