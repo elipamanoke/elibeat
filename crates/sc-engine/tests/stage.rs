@@ -120,6 +120,8 @@ fn a_pulse_cue_reaches_the_bars_as_art_net_on_the_beat() {
     // channel over time.
     let mut buf = [0u8; 600];
     let mut samples: Vec<(u8, u8, u16)> = Vec::new();
+    // Arrival time and first channel, to check the changes against the beat.
+    let mut arrivals: Vec<(i64, u8)> = Vec::new();
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(3) {
         let Ok(n) = rx.recv(&mut buf) else { continue };
@@ -130,6 +132,7 @@ fn a_pulse_cue_reaches_the_bars_as_art_net_on_the_beat() {
         let data = &buf[18..n];
         if data.len() >= 192 {
             samples.push((data[0], data[144], port_address));
+            arrivals.push((sc_time::now_ns(), data[0]));
         }
     }
     let st = e.status().unwrap();
@@ -161,6 +164,34 @@ fn a_pulse_cue_reaches_the_bars_as_art_net_on_the_beat() {
     assert!(
         (4..=9).contains(&changes),
         "{changes} changes in 3 s at 128 BPM"
+    );
+    // On the beat: where each change arrives on the clock's beat grid, in ms
+    // after the nearest beat. The first change is the cue taking over, which
+    // happens when it is called, not on a beat. A frame goes out at 40 Hz,
+    // so a step change can only leave with the first frame after the beat:
+    // up to 25 ms late. 50 ms leaves room for a slow CI machine and is still
+    // a tenth of a beat; a show off the grid would land anywhere in ±234 ms.
+    let c = &st.clock;
+    let after_beat: Vec<f64> = arrivals
+        .windows(2)
+        .filter(|w| w[0].1 != w[1].1)
+        .skip(1)
+        .map(|w| {
+            let b = c.beat_position + (w[1].0 - c.at_ns) as f64 * c.bpm / 60e9;
+            (b - b.round()) * 60e3 / c.bpm
+        })
+        .collect();
+    println!(
+        "on/off changes after the beat, ms: {:?}",
+        after_beat
+            .iter()
+            .map(|v| format!("{v:.1}"))
+            .collect::<Vec<_>>()
+    );
+    assert!(!after_beat.is_empty());
+    assert!(
+        after_beat.iter().all(|&ms| (-2.0..=50.0).contains(&ms)),
+        "changes off the beat: {after_beat:?}"
     );
     e.shutdown();
 }
