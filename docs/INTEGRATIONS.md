@@ -177,9 +177,17 @@ single rule for exactly this purpose.
   video screens, their warps and their outputs cannot change; a test asserts
   exactly that. The fixture *definition* is not in the preset, only a UUID
   reference, so a plan must name a definition that exists in the Fixture Editor
-  library of the machine that loads the file. **Verification state: generated
-  files are parsed back by this crate, but none has been loaded into Arena
-  yet** – import one and check the addresses before a show.
+  library of the machine that loads the file. Three details are not optional,
+  each learned from a crash: a `DmxScreen` carries `<guides>`; a `DmxSlice`'s
+  `Params name="Output"` block starts with `Flip` and has **no** `Opacity`,
+  unlike a screen's; and the `ParamFixturePixels` block must match the
+  definition the UUID points at. Arena 7.29.0 took a file that got these wrong
+  and died in its render thread (`pthread_mutex_lock` on a null pointer) while
+  importing. A test now compares the generated element tree against one Arena
+  wrote itself, and a contradicting pixel block is refused when the preset
+  shows what the definition looks like. **Verification state: the corrected
+  output has not been loaded into Arena yet** – import it on a spare machine,
+  never on the show machine, and check the addresses before a show.
 * **Nothing else is written back.** Apart from that one added block, SYNC CORE
   only reads these files.
 

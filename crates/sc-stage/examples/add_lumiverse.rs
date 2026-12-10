@@ -31,12 +31,31 @@ fn main() {
         eprintln!("{input}: {e}");
         std::process::exit(1);
     });
-    let block = PixelBlock {
-        width: pixels,
-        height: 1,
-        color_format: "rgb".into(),
-        distribution: 170,
-        gamma: 2.5,
+    // If the preset already contains that fixture, copy its pixel block: the
+    // definition lives in Arena's library, and a block that contradicts it
+    // crashes Arena's render thread.
+    let from_file = sc_stage::AdvancedOutput::parse(&xml).ok().and_then(|ao| {
+        ao.dmx_screens
+            .iter()
+            .flat_map(|d| d.slices.iter())
+            .find(|s| s.fixture_uuid.as_deref() == Some(uuid.as_str()))
+            .and_then(|s| s.pixels.clone())
+    });
+    let block = match from_file {
+        Some(px) => {
+            eprintln!(
+                "fixture {uuid} found in the preset: {}x{} {}, using that",
+                px.width, px.height, px.color_format
+            );
+            px
+        }
+        None => PixelBlock {
+            width: pixels,
+            height: 1,
+            color_format: "rgb".into(),
+            distribution: 170,
+            gamma: 2.5,
+        },
     };
     let plan = LumiversePlan::strip(
         "SYNC CORE Licht",

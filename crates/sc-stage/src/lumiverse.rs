@@ -109,6 +109,20 @@ impl Default for StripLayout {
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum InjectError {
+    #[error(
+        "fixture {uuid} is already in this preset with a {have_w}x{have_h} {have_format} pixel \
+         block, but the plan says {want_w}x{want_h} {want_format}; Arena takes the definition \
+         from its own library, and a contradicting block crashes it"
+    )]
+    PixelBlockMismatch {
+        uuid: String,
+        have_w: u32,
+        have_h: u32,
+        have_format: String,
+        want_w: u32,
+        want_h: u32,
+        want_format: String,
+    },
     #[error("not an Advanced Output preset: no </screens> found")]
     NoScreens,
     #[error("the preset already has a Lumiverse named '{0}'; rename the plan or remove that one")]
@@ -232,6 +246,37 @@ impl LumiversePlan {
         {
             return Err(InjectError::Duplicate(self.name.clone()));
         }
+        // A fixture already in this preset tells us what its definition looks
+        // like. Writing a different pixel block for the same UUID is what made
+        // Arena 7.29 crash in its render thread, so it is refused here.
+        if let Ok(existing) = crate::AdvancedOutput::parse(preset_xml) {
+            for d in &existing.dmx_screens {
+                for s in &d.slices {
+                    let (Some(uuid), Some(px)) = (s.fixture_uuid.as_deref(), s.pixels.as_ref())
+                    else {
+                        continue;
+                    };
+                    for f in &self.fixtures {
+                        if f.fixture_uuid == uuid
+                            && (f.pixels.width != px.width
+                                || f.pixels.height != px.height
+                                || f.pixels.color_format != px.color_format)
+                        {
+                            return Err(InjectError::PixelBlockMismatch {
+                                uuid: uuid.to_string(),
+                                have_w: px.width,
+                                have_h: px.height,
+                                have_format: px.color_format.clone(),
+                                want_w: f.pixels.width,
+                                want_h: f.pixels.height,
+                                want_format: f.pixels.color_format.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
         let at = preset_xml
             .rfind("</screens>")
             .ok_or(InjectError::NoScreens)?;
@@ -277,6 +322,7 @@ impl LumiversePlan {
         }
         s.push_str(&format!("{i}\t</Params>\n"));
         s.push_str(&color_params(&format!("{i}\t")));
+        s.push_str(&guides(&format!("{i}\t")));
 
         s.push_str(&format!("{i}\t<layers>\n"));
         for (n, f) in self.fixtures.iter().enumerate() {
@@ -378,7 +424,7 @@ impl LumiversePlan {
             "{i}\t\t<ParamChoice name=\"Filter Mode\" T=\"INT32\" default=\"0\" value=\"0\" storeChoices=\"0\"/>\n"
         ));
         s.push_str(&format!("{i}\t</Params>\n"));
-        s.push_str(&color_params(&format!("{i}\t")));
+        s.push_str(&slice_output_params(&format!("{i}\t")));
 
         s.push_str(&rect_xml(&format!("{i}\t"), "InputRect", f.rect));
         s.push_str(&format!("{i}\t<OutputRect orientation=\"0\">\n"));
@@ -419,7 +465,44 @@ impl LumiversePlan {
     }
 }
 
-/// The colour block Arena writes on every screen and slice.
+/// Editor guides. Arena writes these on every screen, and a Lumiverse without
+/// them is not a shape Arena produces itself.
+fn guides(i: &str) -> String {
+    let mut s = format!("{i}<guides>\n");
+    for t in [0, 1] {
+        s.push_str(&format!(
+            "{i}\t<ScreenGuide name=\"ScreenGuide\" type=\"{t}\">\n{i}\t\t<Params name=\"Params\">\n{i}\t\t\t<ParamPixels name=\"Image\"/>\n"
+        ));
+        s.push_str(&range(
+            &format!("{i}\t\t\t"),
+            "Opacity",
+            0.25,
+            0.25,
+            0.0,
+            1.0,
+        ));
+        s.push_str(&format!("{i}\t\t</Params>\n{i}\t</ScreenGuide>\n"));
+    }
+    s.push_str(&format!("{i}</guides>\n"));
+    s
+}
+
+/// A DmxSlice's output block. Unlike a screen's it starts with Flip and has no
+/// Opacity: a fixture's brightness comes from the pixels it samples.
+fn slice_output_params(i: &str) -> String {
+    let mut s = format!("{i}<Params name=\"Output\">\n");
+    let p = format!("{i}\t");
+    s.push_str(&format!(
+        "{p}<Param name=\"Flip\" T=\"UINT8\" default=\"0\" value=\"0\"/>\n"
+    ));
+    for n in ["Brightness", "Contrast", "Red", "Green", "Blue"] {
+        s.push_str(&range(&p, n, 0.0, 0.0, -1.0, 1.0));
+    }
+    s.push_str(&format!("{i}</Params>\n"));
+    s
+}
+
+/// The colour block Arena writes on a screen.
 fn color_params(i: &str) -> String {
     let mut s = format!("{i}<Params name=\"Output\">\n");
     let p = format!("{i}\t");

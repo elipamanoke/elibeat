@@ -228,9 +228,10 @@ fn a_plan_keeps_addresses_that_are_already_fixed() {
 
 #[test]
 fn a_second_lumiverse_with_the_same_name_is_refused() {
+    // The club's own 16-pixel definition, so only the name is at issue here.
     let plan = LumiversePlan {
         name: "Lumiverse 1".into(),
-        ..LumiversePlan::strip("x", FIXTURE_UUID, single(), 1, StripLayout::default(), 1)
+        ..LumiversePlan::strip("x", FIXTURE_UUID, led16(), 1, StripLayout::default(), 1)
     };
     // The club preset already has one called "Lumiverse 1".
     assert_eq!(
@@ -272,4 +273,189 @@ fn the_same_plan_always_produces_the_same_file() {
         1,
     );
     assert_eq!(plan.inject(PLAIN).unwrap(), plan.inject(PLAIN).unwrap());
+}
+
+// ---------------------------------------------------------------------------
+// Arena 7.29 crashed in its render thread on the first generated file. Two
+// structural mistakes caused it, and a value mistake made it worse:
+//   * the DmxScreen had no <guides>
+//   * the DmxSlice carried a screen's Output block (Opacity) instead of its
+//     own (Flip)
+//   * the pixel block contradicted the fixture definition the UUID points at
+// The first two are caught by comparing the generated element tree against the
+// one Arena itself wrote; the third is refused outright.
+
+/// Element tree of an XML fragment: tag plus its `name` attribute, indented by
+/// depth. Values are ignored, shape is not.
+fn skeleton(xml: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let bytes = xml.as_bytes();
+    let mut i = 0;
+    while let Some(start) = xml[i..].find('<') {
+        let start = i + start;
+        let Some(end) = xml[start..].find('>') else {
+            break;
+        };
+        let end = start + end;
+        let tag = &xml[start + 1..end];
+        i = end + 1;
+        if tag.starts_with('?') || tag.starts_with('!') {
+            continue;
+        }
+        if tag.starts_with('/') {
+            depth = depth.saturating_sub(1);
+            continue;
+        }
+        let name_of = |t: &str| {
+            t.split_once("name=\"")
+                .and_then(|(_, r)| r.split_once('"').map(|(v, _)| v.to_string()))
+        };
+        let el = tag.split_whitespace().next().unwrap_or("").to_string();
+        let label = match name_of(tag) {
+            Some(n) => format!("{}{el}[{n}]", "  ".repeat(depth)),
+            None => format!("{}{el}", "  ".repeat(depth)),
+        };
+        out.push(label);
+        let self_closing = bytes[end - 1] == b'/';
+        if !self_closing {
+            depth += 1;
+        }
+    }
+    out
+}
+
+fn dmx_screen_fragment(xml: &str, from: usize) -> &str {
+    let start = xml[from..].find("<DmxScreen").map(|i| from + i).unwrap();
+    let end = xml[start..]
+        .find("</DmxScreen>")
+        .map(|i| start + i)
+        .unwrap()
+        + "</DmxScreen>".len();
+    &xml[start..end]
+}
+
+#[test]
+fn a_generated_lumiverse_has_the_same_shape_arena_writes() {
+    // Rebuild the club's own hand-made Lumiverse: two 16-pixel RGB fixtures on
+    // channels 1 and 49, sampling two 512x32 strips.
+    let mut plan = LumiversePlan::strip(
+        "Lumiverse 1",
+        FIXTURE_UUID,
+        led16(),
+        2,
+        StripLayout {
+            origin_x: 0.0,
+            origin_y: 1048.0,
+            cell: 32.0,
+            gap: 568.0,
+        },
+        1,
+    );
+    plan.lumiverse_id = 0;
+
+    let generated = plan.to_xml("\t\t\t");
+    let theirs = dmx_screen_fragment(LUMI, 0);
+
+    let a = skeleton(theirs);
+    let b = skeleton(&generated);
+    assert_eq!(
+        a,
+        b,
+        "generated Lumiverse differs in shape from the one Arena wrote:\n{}",
+        a.iter()
+            .zip(&b)
+            .filter(|(x, y)| x != y)
+            .map(|(x, y)| format!("  arena: {x}\n  ours:  {y}"))
+            .take(6)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+#[test]
+fn the_rects_of_a_rebuilt_lumiverse_match_the_hand_made_one() {
+    let plan = LumiversePlan::strip(
+        "Lumiverse 1",
+        FIXTURE_UUID,
+        led16(),
+        2,
+        StripLayout {
+            origin_x: 0.0,
+            origin_y: 1048.0,
+            cell: 32.0,
+            gap: 568.0,
+        },
+        1,
+    );
+    // Same strips the club placed by hand: 0..512 and 1080..1592 at y 1048.
+    assert_eq!(
+        plan.fixtures
+            .iter()
+            .map(|f| (f.rect.x, f.rect.y, f.rect.w, f.rect.h))
+            .collect::<Vec<_>>(),
+        vec![(0.0, 1048.0, 512.0, 32.0), (1080.0, 1048.0, 512.0, 32.0)]
+    );
+    assert_eq!(plan.fixtures[1].start_channel, 49);
+}
+
+#[test]
+fn a_pixel_block_that_contradicts_the_fixture_definition_is_refused() {
+    // What crashed Arena: pointing at the 16-pixel definition while writing a
+    // 1x1 block. The preset already contains that fixture, so we can tell.
+    let plan = LumiversePlan::strip(
+        "SYNC CORE Licht",
+        FIXTURE_UUID,
+        single(),
+        4,
+        StripLayout::default(),
+        97,
+    );
+    match plan.inject(LUMI) {
+        Err(InjectError::PixelBlockMismatch {
+            uuid,
+            have_w,
+            want_w,
+            ..
+        }) => {
+            assert_eq!(uuid, FIXTURE_UUID);
+            assert_eq!((have_w, want_w), (16, 1));
+        }
+        other => panic!("expected the mismatch to be refused, got {other:?}"),
+    }
+    // With the right block it goes in.
+    let ok = LumiversePlan::strip(
+        "SYNC CORE Licht",
+        FIXTURE_UUID,
+        led16(),
+        4,
+        StripLayout {
+            origin_x: 0.0,
+            origin_y: 1080.0,
+            cell: 32.0,
+            gap: 32.0,
+        },
+        97,
+    );
+    let out = ok.inject(LUMI).expect("matching block injects");
+    let ao = AdvancedOutput::parse(&out).unwrap();
+    assert_eq!(ao.dmx_screens.len(), 2);
+    assert_eq!(ao.dmx_screens[1].slices.len(), 4);
+    assert_eq!(ao.dmx_screens[1].slices[0].start_channel, 97);
+    assert_eq!(ao.dmx_screens[1].slices[1].start_channel, 145);
+}
+
+#[test]
+fn an_unknown_fixture_uuid_is_not_second_guessed() {
+    // Nothing in the preset says what that definition looks like, so the plan
+    // is taken as given.
+    let plan = LumiversePlan::strip(
+        "Neu",
+        "ffffffffffffffffffffffffffffffff",
+        single(),
+        1,
+        StripLayout::default(),
+        1,
+    );
+    assert!(plan.inject(LUMI).is_ok());
 }
