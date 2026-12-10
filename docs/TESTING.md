@@ -118,7 +118,15 @@ On the macOS VM a thread that never sleeps still loses the CPU for up to
 10 ms – the hypervisor, not the process, decides that – so the six timing
 tests fail there while all other tests pass. **macOS timing is therefore
 unverified until it is measured on a real Mac** (Apple Silicon Macs normally
-wake within ~0.1 ms).
+wake within ~0.1 ms). In CI these six tests run on macOS in an
+informational step that may fail; every other test must pass there.
+
+**Checking a real Mac:**
+
+```bash
+cargo run --release -p sc-time --example timing_probe   # expect "precise" max < 0.5 ms
+cargo test --workspace -- --test-threads=1               # all tests, including timing
+```
 
 ### Not yet measured
 
