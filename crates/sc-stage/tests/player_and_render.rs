@@ -341,3 +341,46 @@ fn a_show_survives_json() {
     let back: StageShow = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
     assert_eq!(back, s);
 }
+
+/// A density rule thins its own layer. It must not take back an element that
+/// an earlier layer lit at the same level.
+#[test]
+fn a_thinned_layer_leaves_an_equal_layer_underneath_alone() {
+    let m = stage();
+    let mut s = show(&m);
+    s.looks.push(Look {
+        id: "zwei".into(),
+        name: "zwei".into(),
+        layers: vec![
+            LookLayer {
+                colour: Rgb(255, 0, 0),
+                ..LookLayer::new("pulse")
+            },
+            LookLayer {
+                colour: Rgb(0, 0, 255),
+                density: Some(Density {
+                    at_low: 0.25,
+                    at_high: 0.25,
+                }),
+                ..LookLayer::new("pulse")
+            },
+        ],
+    });
+    s.cue_list.cues.push(Cue {
+        id: "Z".into(),
+        name: "Z".into(),
+        look: "zwei".into(),
+        go: Go::Now,
+    });
+    let mut p = Player::new(s);
+    assert!(p.go("Z", 0.0, 4.0));
+    p.advance(0.0, 4.0);
+    let f = p.frame(0.1, 4.0, 128.0, 0.0, &m);
+    for n in 0..4 {
+        assert_eq!(
+            f.level(&lamp(&m, n)),
+            1.0,
+            "bar {n}: the red layer has no density and lights every bar"
+        );
+    }
+}

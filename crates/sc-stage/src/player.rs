@@ -352,21 +352,21 @@ impl Player {
             let Some(p) = self.show.pattern(&layer.pattern) else {
                 continue;
             };
-            for a in layer_at(p, beats, beats_per_bar, bpm, map) {
-                frame.merge(&a.id, a.level * layer.level, layer.colour);
-            }
+            let mut lit = layer_at(p, beats, beats_per_bar, bpm, map);
+            // A density rule thins this layer before it is merged, so it can
+            // only leave out its own elements, never take back what another
+            // layer lit.
             if let Some(d) = layer.density {
-                thin(
-                    &mut frame,
-                    p,
-                    beats,
-                    beats_per_bar,
-                    bpm,
-                    map,
-                    layer,
-                    d,
-                    energy,
-                );
+                let keep = keep_evenly(lit.len(), d.fraction(energy));
+                lit = lit
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| keep.contains(i))
+                    .map(|(_, a)| a)
+                    .collect();
+            }
+            for a in lit {
+                frame.merge(&a.id, a.level * layer.level, layer.colour);
             }
         }
         frame
@@ -407,34 +407,6 @@ fn layer_at(
         }
     }
     out
-}
-
-/// Turn off the elements a density rule leaves out at this energy.
-#[allow(clippy::too_many_arguments)]
-fn thin(
-    frame: &mut Frame,
-    p: &Pattern,
-    beats: f64,
-    beats_per_bar: f64,
-    bpm: f64,
-    map: &StageMap,
-    layer: &LookLayer,
-    d: Density,
-    energy: f32,
-) {
-    let lit = layer_at(p, beats, beats_per_bar, bpm, map);
-    let keep = keep_evenly(lit.len(), d.fraction(energy));
-    for (i, a) in lit.iter().enumerate() {
-        if !keep.contains(&i)
-            && let Some(c) = frame.cells.get_mut(&a.id)
-            && (c.level - a.level * layer.level).abs() < 1e-6
-        {
-            // Only take back what this layer put there; a brighter layer
-            // underneath keeps its element.
-            c.level = 0.0;
-        }
-    }
-    frame.cells.retain(|_, c| c.level > 0.0);
 }
 
 /// Indices of `k = ceil(n * fraction)` items spread evenly over `0..n`.
