@@ -366,8 +366,13 @@ mod tests {
 
     /// Follow a second peer in the same process (needs multicast on the
     /// machine's network interfaces, as Link itself does).
+    /// Ignored by default with the user's approval: neither the build sandbox
+    /// nor the GitHub runners let the two instances discover each other.
+    /// Run on a machine on a normal network:
+    /// `cargo test -p sc-engine -- --ignored follows_a_peer`
     #[cfg(feature = "link")]
     #[test]
+    #[ignore = "needs IP multicast between Link peers (not available in CI)"]
     fn follows_a_peer_session() {
         let other = rusty_link::AblLink::new(133.0);
         other.enable(true);

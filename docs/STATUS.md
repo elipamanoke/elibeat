@@ -159,7 +159,7 @@ of it SYNC CORE is licensed GPL-3.0-or-later (README → License).
 |---|---|---|
 | Enable/disable live, peer count, session tempo and phase | ✅ | wording per the SDK's integration guidelines ("Ableton Link", "Enabled"/"Disabled") |
 | **Lead**: session tempo + bar phase follow the master clock while it is locked to DJ Link / ShowKontrol / audio / MIDI clock / MTC | ✅ | tested against the real SDK (tempo exact, phase < 2 ms); phase re-aligned only above 1.5 ms error, at most every 250 ms; manual tempo never leads, so joining never overrides an existing session (test plan TEMPO-2/-5) |
-| **Source**: session with peers → `ableton_link` observations in the arbitration | 🟡 | tempo folded by powers of two into 40…300 BPM (TEMPO-4); two-peer test needs IP multicast, which the build sandbox does not have → verified only on CI / real machine |
+| **Source**: session with peers → `ableton_link` observations in the arbitration | 🟡 | tempo folded by powers of two into 40…300 BPM (TEMPO-4); two-peer test needs IP multicast, which neither the build sandbox nor the GitHub runners provide → marked `#[ignore]` (approved by the user), run it on a real machine with `cargo test -p sc-engine -- --ignored follows_a_peer` |
 | Start Stop Sync | 🟡 | leader sets "playing"; follower reports it; not tested with a peer |
 | Lead offset (ms) | ✅ | shifts the session's beats against the master clock |
 | Link test plan with LinkHut / Ableton Live | ❌ | to do on a real network |
