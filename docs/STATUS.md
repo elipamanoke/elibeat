@@ -165,7 +165,7 @@ not have to run alongside it.
 | Firing ahead of the beat (lookahead per cue) | – | ❌ | show events fire when the beat packet arrives (+ output latency compensation) |
 | Player control (sync, master, fader start) | – | ❌ | deliberately not implemented |
 
-## J – Step sequencer (`sc-seq`, Sequencer tab)
+## M – Step sequencer (`sc-seq`, Sequencer tab)
 
 | Feature | Status | Notes |
 |---|---|---|
