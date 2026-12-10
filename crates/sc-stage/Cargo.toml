@@ -1,0 +1,13 @@
+[package]
+name = "sc-stage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Stage model: Resolume Advanced Output slices, named groups, step patterns"
+
+[dependencies]
+quick-xml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

@@ -18,12 +18,16 @@
 //!
 //! [`MidiClockGen`] produces 24-PPQN MIDI clock with Start/Stop/Song-Position,
 //! [`StateStream`] a periodic OSC/DMX stream of tempo, beat and phase.
+//! [`StageGenerator`] plays a stage show (patterns, looks, cues) on the clock
+//! and sends it to lamps and video slices.
 
 mod generators;
 mod rules;
+pub mod stage;
 
 pub use generators::{DmxBeatChannels, MidiClockGen, StateStream};
 pub use rules::*;
+pub use stage::{EnergyFollower, StageGenerator, StageOutputs};
 
 use sc_output::{MidiMsg, OscArg, OutMsg};
 use sc_types::{ClockSnapshot, MonoNs, MusicalEvent, SyncStatus};

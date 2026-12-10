@@ -1,0 +1,4 @@
+# Resolume presets are compared byte for byte against files Arena wrote, and
+# Arena writes LF. A CRLF checkout on Windows would change those bytes and the
+# comparison would be meaningless, so these files are never converted.
+*.xml -text

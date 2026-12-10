@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 sc-types = { workspace = true }
 sc-output = { workspace = true }
+sc-stage = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]

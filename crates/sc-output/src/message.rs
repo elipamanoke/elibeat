@@ -88,6 +88,20 @@ pub enum OutMsg {
         channel: u16,
         values: Vec<u8>,
     },
+    /// Several runs of channels in the output's universe, applied together
+    /// and sent as **one** packet. A frame that spans several fixtures must
+    /// arrive whole: sent run by run, a receiver would show the first fixture
+    /// already on the new step and the last one still on the old.
+    DmxRuns {
+        runs: Vec<DmxRun>,
+    },
+}
+
+/// Values for channels `channel ..` (1-based).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DmxRun {
+    pub channel: u16,
+    pub values: Vec<u8>,
 }
 
 #[cfg(test)]

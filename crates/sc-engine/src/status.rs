@@ -75,6 +75,23 @@ pub struct EngineStatus {
     /// Loaded track, position and show state per player.
     pub players: Vec<PlayerTrackView>,
     pub show: ShowStatus,
+    pub stage: StageStatus,
+}
+
+/// Where the stage show is.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct StageStatus {
+    pub enabled: bool,
+    pub cue: Option<String>,
+    /// Cue waiting for its beat, bar or phrase, and the beat it takes over at.
+    pub pending: Option<String>,
+    pub pending_at_beats: Option<f64>,
+    /// Energy the show runs with (analyser or fader), 0..1.
+    pub energy: f32,
+    /// True while a fader holds the energy.
+    pub energy_override: bool,
+    /// Element id to level, for the live view.
+    pub levels: std::collections::BTreeMap<String, f32>,
 }
 
 /// What a player has loaded and where it is (BLT-style player window).

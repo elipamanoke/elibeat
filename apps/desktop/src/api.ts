@@ -2,7 +2,7 @@
 // browser (`npm run dev` without Tauri) a local simulation stands in so the
 // UI can be developed and reviewed without the engine. The UI shows a
 // "SIMULATION" badge in that case.
-import type { ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, Show, SourceKind, TrackData, TrackMeta } from "./types";
+import type { ApplyReport, ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, Show, SourceKind, StageFile, StageMap, TrackData, TrackMeta } from "./types";
 import { signatureOf } from "./types";
 
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -29,9 +29,26 @@ export const api = {
   librarySearch: (query: string) => invoke<TrackMeta[]>("library_search", { query }),
   libraryTrack: (signature: string) => invoke<TrackData | null>("library_track", { signature }),
   saveShow: (show: Show) => invoke<void>("save_show", { show }),
+  // Stage: slices, room, groups, patterns, profiles. Geometry and naming only;
+  // nothing here reaches an output.
+  stageGet: () => invoke<StageMap>("stage_get"),
+  stageSet: (map: StageMap) => invoke<void>("stage_set", { map }),
+  stageLoadFile: (path: string) => invoke<StageMap>("stage_load_file", { path }),
+  stageFiles: () => invoke<StageFile[]>("stage_files"),
+  stageProfiles: () => invoke<string[]>("stage_profiles"),
+  stageSaveProfile: (name: string, series: string | null) => invoke<string>("stage_save_profile", { name, series }),
+  stageLoadProfile: (name: string) => invoke<ApplyReport>("stage_load_profile", { name }),
 };
 
 // ------------------------------------------------------------------ mock ----
+
+// A real club rig for the browser simulation: the Advanced Output of a
+// three-wall room (left, centre, right) plus a virtual and an NDI screen,
+// parsed from an Arena 7.21 preset by `cargo run -p sc-stage --example dump_stage`.
+const MOCK_STAGE_JSON = String.raw`{"canvas":[4080.0,1080.0],"room":null,"elements":[{"id":"1763833319833","label":"links / Slice 1","kind":{"kind":"video_slice","screen_name":"links","physical":true,"warped":true},"bounds":{"x":0.0,"y":0.0,"w":1080.0,"h":1080.0},"placement":{"placement":"unplaced"},"latency_ms":0.0,"enabled":true},{"id":"1763833320030","label":"mitte / Slice 1","kind":{"kind":"video_slice","screen_name":"mitte","physical":true,"warped":false},"bounds":{"x":1080.0,"y":0.0,"w":1920.0,"h":1080.0},"placement":{"placement":"unplaced"},"latency_ms":0.0,"enabled":true},{"id":"1763849695515","label":"Screen 4 / Slice 1","kind":{"kind":"video_slice","screen_name":"Screen 4","physical":false,"warped":false},"bounds":{"x":1080.0,"y":0.0,"w":1920.0,"h":1080.0},"placement":{"placement":"unplaced"},"latency_ms":0.0,"enabled":true},{"id":"1774113762588","label":"rechts / Slice 1","kind":{"kind":"video_slice","screen_name":"rechts","physical":true,"warped":true},"bounds":{"x":3000.0,"y":0.0,"w":1080.0,"h":1080.0},"placement":{"placement":"unplaced"},"latency_ms":0.0,"enabled":true},{"id":"1774132866314","label":"Screen 5 / Slice 1","kind":{"kind":"video_slice","screen_name":"Screen 5","physical":false,"warped":false},"bounds":{"x":0.0,"y":0.0,"w":4080.0,"h":1080.0},"placement":{"placement":"unplaced"},"latency_ms":0.0,"enabled":true}],"groups":[{"name":"Bühne","selector":{"by":"physical"},"order":"left_to_right","cyclic":false},{"name":"links","selector":{"by":"screen_name","name":"links"},"order":"left_to_right","cyclic":false},{"name":"mitte","selector":{"by":"screen_name","name":"mitte"},"order":"left_to_right","cyclic":false},{"name":"rechts","selector":{"by":"screen_name","name":"rechts"},"order":"left_to_right","cyclic":false}],"patterns":[],"source":"kosmos310126"}`;
+let mockStage: StageMap = JSON.parse(MOCK_STAGE_JSON);
+const mockProfiles = new Map<string, string>();
+
 
 const t0 = performance.now();
 const nowNs = () => Math.round((performance.now() - t0) * 1e6) + 1e9;
@@ -176,6 +193,41 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
       mockConfig = { ...mockConfig, show: structuredClone(args?.show as Show) };
       mlog("info", "show", "show saved (simulation)");
       return;
+    case "stage_get":
+      return structuredClone(mockStage);
+    case "stage_set":
+      mockStage = structuredClone(args?.map as StageMap);
+      return;
+    case "stage_load_file":
+      mockStage = { ...JSON.parse(MOCK_STAGE_JSON), room: mockStage.room, elements: [...JSON.parse(MOCK_STAGE_JSON).elements, ...mockStage.elements.filter((e: StageMap["elements"][number]) => e.kind.kind === "fixture")] };
+      mlog("info", "stage", `Advanced Output geladen (Simulation): ${args?.path}`);
+      return structuredClone(mockStage);
+    case "stage_files":
+      return [{ name: "kosmos310126", path: "~/Documents/Resolume Arena/Presets/Advanced Output/kosmos310126.xml", live: false },
+              { name: "AdvancedOutput (live)", path: "~/Documents/Resolume Arena/Preferences/AdvancedOutput.xml", live: true }] satisfies StageFile[];
+    case "stage_profiles":
+      return [...mockProfiles.keys()].sort();
+    case "stage_save_profile": {
+      const name = String(args?.name);
+      mockProfiles.set(name, JSON.stringify(mockStage));
+      mlog("info", "stage", `Profil "${name}" gespeichert (Simulation)`);
+      return `~/stage-profiles/${name}.json`;
+    }
+    case "stage_load_profile": {
+      const saved = mockProfiles.get(String(args?.name));
+      if (!saved) throw new Error("profile not found");
+      const prev = JSON.parse(saved) as StageMap;
+      mockStage = { ...mockStage, room: prev.room, groups: prev.groups, patterns: prev.patterns,
+        elements: mockStage.elements.map((e) => {
+          const was = prev.elements.find((o) => o.id === e.id || o.label === e.label);
+          return was ? { ...e, placement: was.placement, latency_ms: was.latency_ms } : e;
+        }) };
+      const fixtures = prev.elements.filter((e) => e.kind.kind === "fixture" && !mockStage.elements.some((x) => x.id === e.id));
+      mockStage.elements = [...mockStage.elements, ...fixtures];
+      return { placed: mockStage.elements.filter((e) => e.placement.placement !== "unplaced").map((e) => e.id),
+        unmatched: [], left_unplaced: mockStage.elements.filter((e) => e.placement.placement === "unplaced").map((e) => e.id),
+        fixtures_added: fixtures.length, groups_added: 0, patterns_added: prev.patterns.length } satisfies ApplyReport;
+    }
     case "command": {
       const c = args?.cmd as Command;
       if (c.cmd === "arm_all") (c.arg ? mockConfig.outputs.forEach((o) => sim.armed.add(o.id)) : sim.armed.clear());
