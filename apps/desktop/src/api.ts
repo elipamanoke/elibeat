@@ -2,8 +2,10 @@
 // browser (`npm run dev` without Tauri) a local simulation stands in so the
 // UI can be developed and reviewed without the engine. The UI shows a
 // "SIMULATION" badge in that case.
-import type { ApplyReport, ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, Show, SourceKind, StageFile, StageMap, TrackData, TrackMeta } from "./types";
+import type { ApplyReport, ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, SeqStatus, Sequencer, Show, SourceKind, StageFile, StageMap, TrackData, TrackMeta } from "./types";
 import { signatureOf } from "./types";
+import type { ControllerProfile, ControllerSetup, ControllersStatus, LinkSettings } from "./types";
+import PROFILES from "./profiles.json";
 
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -29,6 +31,10 @@ export const api = {
   librarySearch: (query: string) => invoke<TrackMeta[]>("library_search", { query }),
   libraryTrack: (signature: string) => invoke<TrackData | null>("library_track", { signature }),
   saveShow: (show: Show) => invoke<void>("save_show", { show }),
+  saveSequencers: (sequencers: Sequencer[]) => invoke<void>("save_sequencers", { sequencers }),
+  saveControllers: (controllers: ControllerSetup[]) => invoke<void>("save_controllers", { controllers }),
+  setLink: (link: LinkSettings) => invoke<void>("set_link", { link }),
+  controllerProfiles: () => invoke<ControllerProfile[]>("controller_profiles"),
   // Stage: slices, room, groups, patterns, profiles. Geometry and naming only;
   // nothing here reaches an output.
   stageGet: () => invoke<StageMap>("stage_get"),
@@ -52,7 +58,7 @@ const mockProfiles = new Map<string, string>();
 
 const t0 = performance.now();
 const nowNs = () => Math.round((performance.now() - t0) * 1e6) + 1e9;
-const sim = { bpm: 128, armed: new Set<string>(), log: [] as LogEntry[], seq: 0, taps: [] as number[], fired: 0, offsetBeats: 0 };
+const sim = { learn: null as null | { controller: string; control: string | null; at: number }, learned: null as ControllersStatus["learned"], seqs: new Map<string, { running: boolean; anchor: number; pattern: number; queued: number | null }>(), bpm: 128, armed: new Set<string>(), log: [] as LogEntry[], seq: 0, taps: [] as number[], fired: 0, offsetBeats: 0 };
 function mlog(level: LogEntry["level"], module: string, message: string) {
   sim.seq += 1;
   sim.log.push({ seq: sim.seq, t_ms: performance.now() - t0, level, module, message });
@@ -65,8 +71,8 @@ let mockConfig: EngineConfig = {
   audio_latency_ms: 0,
   sync: {
     mode: { mode: "priority" },
-    priority: ["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "manual"],
-    sources: Object.fromEntries((["audio", "dj_link", "show_kontrol", "midi_clock", "mtc", "manual"] as SourceKind[]).map((k) => [k, { enabled: true, timeout_ms: 1500, min_confidence: 0.3, offset_ms: 0, require_playing: true }])),
+    priority: ["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "ableton_link", "manual"],
+    sources: Object.fromEntries((["audio", "dj_link", "show_kontrol", "midi_clock", "mtc", "ableton_link", "manual"] as SourceKind[]).map((k) => [k, { enabled: true, timeout_ms: 1500, min_confidence: 0.3, offset_ms: 0, require_playing: true }])),
     switch_dwell_ms: 1000,
   },
   djlink: { enabled: true, latency_ms: 1, accept_subnet: null, announce: false },
@@ -83,6 +89,29 @@ let mockConfig: EngineConfig = {
   generators: {},
   trigger_lookahead_ms: 60,
   show: { cues: [], phrase_triggers: [], track_triggers: [] },
+  link: { enabled: false, quantum: 4, lead: true, start_stop_sync: false, lead_offset_ms: 0 },
+  controllers: [{
+    id: "apcmini", name: "APC mini mk2", enabled: true, profile: "apc_mini_mk2", in_port: "APC mini mk2", out_port: "", lcxl_template: 8, flip_grid: false, learned: {},
+    bindings: [
+      { control: "pad56", label: "Clip 1", color: "#3fe0ff", feedback: { type: "press" }, commands: [], press: [{ type: "osc", output: "resolume", address: "/composition/layers/1/clips/1/connect", args: [{ type: "int", value: 1 }] }], release: [], values: [] },
+      { control: "pad57", label: "Strobe", color: "#ff5ad9", feedback: { type: "beat" }, commands: [], press: [{ type: "dmx", output: "dmx", channel: 1, value: { type: "int", value: 255 }, release_ms: 60, release_value: 0 }], release: [], values: [] },
+      { control: "scene1", label: "Seq A", color: "#00ff00", feedback: { type: "seq_pattern", id: "seq1", pattern: 0 }, commands: [{ cmd: "seq_jump", id: "seq1", pattern: 0 }], press: [], release: [], values: [] },
+      { control: "track8", label: "TAP", color: "#ff0000", feedback: { type: "beat" }, commands: [{ cmd: "tap" }], press: [], release: [], values: [] },
+      { control: "fader1", label: "L1 opacity", color: "#3fe0ff", feedback: { type: "press" }, commands: [], press: [], release: [], values: [{ output: "resolume", target: { type: "osc", address: "/composition/layers/1/video/opacity" }, min: 0, max: 1 }] },
+    ],
+  }],
+  sequencers: [{
+    id: "seq1", name: "Strobe & Layers", enabled: true, steps_per_beat: 4, chain: "loop", auto_start: false,
+    lanes: [
+      { id: "kick", name: "Strobe", mute: false, actions: [{ type: "dmx", output: "dmx", channel: 1, value: { type: "velocity" }, release_ms: 40, release_value: 0 }], envelope: null },
+      { id: "dim", name: "Layer 2 opacity", mute: false, actions: [], envelope: { output: "resolume", target: { type: "osc", address: "/composition/layers/2/video/opacity" }, min: 0, max: 1, attack: 0, hold: 0.25, release: 0.75, unit: "beats", curve: "exponential", rate_hz: 60, velocity: true } },
+      { id: "clip", name: "Clip 1-3", mute: false, actions: [{ type: "osc", output: "resolume", address: "/composition/layers/1/clips/3/connect", args: [{ type: "int", value: 1 }] }], envelope: null },
+    ],
+    patterns: [
+      { id: "a", name: "A Groove", length: 16, repeats: 4, steps: { kick: [1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0], dim: [0,0,0.6,0,0,0,0.6,0,0,0,0.6,0,0,0,1,0], clip: [1] } },
+      { id: "b", name: "B Build", length: 16, repeats: 2, steps: { kick: [1,0,1,0,1,0,1,0,1,0,1,0,1,1,1,1], dim: [0.3,0,0.4,0,0.5,0,0.6,0,0.7,0,0.8,0,0.9,0,1,0], clip: [] } },
+    ],
+  }],
   library_path: "library.json",
 };
 
@@ -144,7 +173,7 @@ function mockStatus(): EngineStatus {
   const spectrum = Array.from({ length: 64 }, (_, i) => -20 - i * 0.7 + (i < 8 ? 18 * env : 0) + Math.random() * 6);
   return {
     schema: 1, clock: s, active_source: "audio",
-    sources: (["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "manual"] as SourceKind[]).map((k) => ({ source: k, enabled: true, healthy: k === "audio" || k === "manual", age_ms: k === "audio" ? 120 : null, bpm: k === "audio" ? sim.bpm : null, confidence: k === "audio" ? 0.92 : 0, active: k === "audio" })),
+    sources: (["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "ableton_link", "manual"] as SourceKind[]).map((k) => ({ source: k, enabled: true, healthy: k === "audio" || k === "manual", age_ms: k === "audio" ? 120 : null, bpm: k === "audio" ? sim.bpm : null, confidence: k === "audio" ? 0.92 : 0, active: k === "audio" })),
     audio: {
       running: true, source: "test signal Techno 128 BPM (simulated)", sample_rate: 44100, error: null, bpm: sim.bpm, tempo_confidence: 0.9, locked: true, manual_tempo: false, section: "groove", rms_db: -14, downbeat_confidence: 0.85, grid_confidence: 0.9,
       spectrum_db: spectrum, band_odf: [env, env * 0.5, Math.random() * 0.4, Math.random() * 0.3], waveform: wave, onsets: [], last_beat_ns: null, last_beat_in_bar: null, load_pct: 0.5, backlog_ms: 1.2, dropped_samples: 0, driver_errors: 0, clock_drift_ppm: 3.1, detection_delay_ms: 112, reconnects: 0,
@@ -158,6 +187,9 @@ function mockStatus(): EngineStatus {
     log_seq: sim.seq,
     players: mockPlayers(),
     show: { cues: mockConfig.show?.cues.length ?? 0, phrase_triggers: mockConfig.show?.phrase_triggers.length ?? 0, track_triggers: mockConfig.show?.track_triggers.length ?? 0, fired_total: 0, recent: [], library_tracks: 2, library_path: "library.json (simulation)" },
+    sequencers: mockSeqStatus(),
+    controllers: mockControllers(),
+    link: { available: true, enabled: !!mockConfig.link?.enabled, peers: mockConfig.link?.enabled ? 2 : 0, tempo: sim.bpm, phase: ((performance.now() / (60000 / sim.bpm)) % (mockConfig.link?.quantum ?? 4)), playing: true, leading: !!mockConfig.link?.lead, corrections: 0 },
   };
 }
 
@@ -189,6 +221,23 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
       return Object.values(simTracks).map((t) => t.meta).filter((m) => `${m.title} ${m.artist}`.toLowerCase().includes(String(args?.query ?? "").toLowerCase()));
     case "library_track":
       return Object.values(simTracks).find((t) => signatureOf(t.meta) === args?.signature) ?? null;
+    case "save_sequencers": {
+      const list = structuredClone(args?.sequencers as Sequencer[]);
+      mockConfig = { ...mockConfig, sequencers: list };
+      for (const q of list) if (!sim.seqs.has(q.id)) sim.seqs.set(q.id, { running: false, anchor: 0, pattern: 0, queued: null });
+      mlog("info", "sequencer", `${list.length} sequencer(s) saved (simulation)`);
+      return;
+    }
+    case "controller_profiles":
+      return PROFILES;
+    case "set_link":
+      mockConfig = { ...mockConfig, link: structuredClone(args?.link as LinkSettings) };
+      mlog("info", "link", `Ableton Link ${mockConfig.link?.enabled ? "Enabled" : "Disabled"} (simulation)`);
+      return;
+    case "save_controllers":
+      mockConfig = { ...mockConfig, controllers: structuredClone(args?.controllers as ControllerSetup[]) };
+      mlog("info", "controller", "controllers saved (simulation)");
+      return;
     case "save_show":
       mockConfig = { ...mockConfig, show: structuredClone(args?.show as Show) };
       mlog("info", "show", "show saved (simulation)");
@@ -230,6 +279,9 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
     }
     case "command": {
       const c = args?.cmd as Command;
+      if (c.cmd === "seq") mockSeqCommand(c.arg);
+      if (c.cmd === "controller_learn") { sim.learn = { ...c.arg, at: performance.now() }; sim.learned = null; }
+      if (c.cmd === "controller_cancel_learn") sim.learn = null;
       if (c.cmd === "arm_all") (c.arg ? mockConfig.outputs.forEach((o) => sim.armed.add(o.id)) : sim.armed.clear());
       if (c.cmd === "arm") (c.arg.armed ? sim.armed.add(c.arg.output) : sim.armed.delete(c.arg.output));
       if (c.cmd === "halve_tempo") sim.bpm /= 2;
@@ -246,4 +298,50 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
     }
   }
   throw new Error(`unknown command ${cmd}`);
+}
+
+// Simulated sequencer transport: steps from the simulated clock, chain by repeats.
+function mockSeqCommand(c: import("./types").SeqCommand) {
+  const s = snapshot();
+  const list = mockConfig.sequencers ?? [];
+  const stepNow = (q: Sequencer) => Math.floor(s.beat_position * q.steps_per_beat);
+  const nextBar = (q: Sequencer) => Math.ceil(s.beat_position / 4) * 4 * q.steps_per_beat;
+  if (c.cmd === "stop_all") { sim.seqs.forEach((v) => { v.running = false; }); return; }
+  const q = list.find((x) => x.id === c.id);
+  if (!q) return;
+  const st = sim.seqs.get(q.id) ?? { running: false, anchor: 0, pattern: 0, queued: null };
+  sim.seqs.set(q.id, st);
+  if (c.cmd === "start") Object.assign(st, { running: true, anchor: c.launch === "step" ? stepNow(q) + 1 : nextBar(q), pattern: 0, queued: null });
+  if (c.cmd === "stop") st.running = false;
+  if (c.cmd === "jump") Object.assign(st, { running: true, anchor: nextBar(q), pattern: c.pattern, queued: null });
+}
+
+export function mockSeqStatus(): SeqStatus[] {
+  const s = snapshot();
+  return (mockConfig.sequencers ?? []).map((q) => {
+    const st = sim.seqs.get(q.id);
+    const k = Math.floor(s.beat_position * q.steps_per_beat);
+    if (!st?.running || k < st.anchor || q.patterns.length === 0) return { id: q.id, running: !!st?.running, position: null, queued: null };
+    const spans = q.patterns.map((p) => p.length * p.repeats);
+    const off = spans.slice(0, st.pattern).reduce((a, b) => a + b, 0);
+    const total = spans.reduce((a, b) => a + b, 0);
+    let r = (k - st.anchor + off) % total;
+    let i = 0;
+    while (r >= spans[i]) { r -= spans[i]; i += 1; }
+    const len = q.patterns[i].length;
+    return { id: q.id, running: true, position: { pattern: i, pass: Math.floor(r / len), step: r % len }, queued: null };
+  });
+}
+
+function mockControllers(): ControllersStatus {
+  const list = mockConfig.controllers ?? [];
+  if (sim.learn && performance.now() - sim.learn.at > 1500) {
+    sim.learned = { controller: sim.learn.controller, control: sim.learn.control, input: { type: "note", channel: 8, note: 41 } };
+    sim.learn = null;
+  }
+  return {
+    controllers: list.map((c) => ({ id: c.id, input_connected: true, output_connected: true, error: null, learning: sim.learn?.controller === c.id ? sim.learn.control : undefined })),
+    recent: [],
+    learned: sim.learned,
+  };
 }

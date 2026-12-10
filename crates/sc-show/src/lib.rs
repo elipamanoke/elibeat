@@ -393,6 +393,7 @@ impl ShowEngine {
             bpm: p.bpm,
             phrase: String::new(),
             cue: String::new(),
+            velocity: 0.0,
         };
         // A beat "advanced by one" while playing: fire per-beat actions.
         let stepped = match (st.beat, beat) {

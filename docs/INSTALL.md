@@ -34,7 +34,11 @@ and Linux machines – no local toolchain needed:
 **Unsigned builds.** Without signing certificates the operating systems warn:
 
 * Windows SmartScreen: *More info → Run anyway*.
-* macOS Gatekeeper: right-click the app → *Open* the first time, or
+* macOS Gatekeeper ("Apple could not verify … is free of malware", only
+  *Move to Trash* / *Done*): click *Done*, then *System Settings → Privacy &
+  Security*, scroll down, *Open Anyway* next to the SYNC CORE message,
+  confirm, start the app again and choose *Open Anyway*. (Right-click →
+  *Open* no longer works since macOS 15.) Alternatively, once in Terminal:
   `xattr -dr com.apple.quarantine "/Applications/SYNC CORE.app"`.
 
 For signed/notarized macOS builds add the repository secrets

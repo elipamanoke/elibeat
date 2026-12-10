@@ -113,6 +113,8 @@ pub enum ArgValue {
     PhraseKind,
     /// Show triggers: name of the show cue / trigger that fired.
     CueName,
+    /// Sequencer steps: the step's velocity 0…1 (MIDI CC → 0…127, DMX → 0…255).
+    Velocity,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

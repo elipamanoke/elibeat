@@ -183,3 +183,69 @@ dbserver client. Desktop commands: `track(player)`, `import_library(path)`,
 `library_search(query)`, `library_track(signature)`, `save_show(show)`.
 `EngineStatus.players[]` and `EngineStatus.show` carry per-player track state
 and recent show firings.
+
+## 8. Step sequencers (`EngineConfig.sequencers`)
+
+```json
+{ "id": "seq1", "name": "Strobe & Layers", "steps_per_beat": 4, "chain": "loop", "auto_start": false,
+  "lanes": [
+    { "id": "kick", "name": "Strobe", "actions": [
+        { "type": "dmx", "output": "dmx", "channel": 1, "value": { "type": "velocity" }, "release_ms": 40 } ] },
+    { "id": "dim", "name": "Layer 2 opacity", "envelope": {
+        "output": "resolume", "target": { "type": "osc", "address": "/composition/layers/2/video/opacity" },
+        "min": 0, "max": 1, "attack": 0, "hold": 0.25, "release": 0.75, "unit": "beats",
+        "curve": "exponential", "rate_hz": 60, "velocity": true } } ],
+  "patterns": [
+    { "id": "a", "name": "A", "length": 16, "repeats": 4, "steps": { "kick": [1,0,0,0, 1,0,0,0], "dim": [0,0,0.6] } } ] }
+```
+
+* `chain`: `loop` | `hold_last` | `stop`. Steps: 0 = off, otherwise velocity 0…1; missing steps are off.
+* Envelope `target`: `osc` (float, min…max as given), `midi_cc` (min/max 0…1 → 0…127), `dmx` (→ 0…255).
+* Commands: `{"cmd":"seq","arg":{"cmd":"start","id":"seq1","launch":"bar"}}`,
+  `{"cmd":"stop","id":…}`, `{"cmd":"jump","id":…,"pattern":1,"launch":"pattern_end"|"bar"|"step"}`, `{"cmd":"stop_all"}`.
+* Status: `EngineStatus.sequencers[] = { id, running, position: { pattern, pass, step } | null, queued }`.
+* Tauri: `save_sequencers(sequencers)` applies live and persists.
+
+## 9. Hardware controllers (`EngineConfig.controllers`)
+
+```json
+{ "id": "apcmini", "name": "APC mini mk2", "enabled": true, "profile": "apc_mini_mk2",
+  "in_port": "APC mini mk2", "out_port": "", "lcxl_template": 8, "flip_grid": false,
+  "learned": { "knob1": { "type": "cc", "channel": 8, "cc": 13 } },
+  "bindings": [
+    { "control": "pad56", "label": "Clip 1", "color": "#3fe0ff", "feedback": { "type": "press" },
+      "commands": [ { "cmd": "seq_jump", "id": "seq1", "pattern": 0 } ],
+      "press":   [ { "type": "osc", "output": "resolume", "address": "/composition/layers/1/clips/1/connect", "args": [ { "type": "int", "value": 1 } ] } ],
+      "release": [],
+      "values":  [] } ] }
+```
+
+- `profile`: `apc_mini_mk2`, `apc40_mk2`, `launchpad_x`, `launch_control_xl`, `generic`.
+  Port names are matched as substrings; empty `out_port` = same name as `in_port`.
+- `commands[].cmd`: `tap`, `beat_now`, `downbeat_now`, `halve_tempo`, `double_tempo`,
+  `nudge_ms{ms}`, `arm_all`, `disarm_all`, `toggle_arm_all`, `clock_stop`, `clock_resume`,
+  `test_rule{id}`, `seq_start{id}`, `seq_stop{id}`, `seq_toggle{id}`, `seq_jump{id,pattern}`, `seq_stop_all`.
+- `press` / `release`: the same actions as trigger rules (section 2), sent immediately.
+- `values[]`: `{output, target: {type:"osc",address} | {type:"midi_cc",channel,cc} | {type:"dmx",channel}, min, max}`;
+  the control position (0…1) is scaled to min…max.
+- `feedback.type`: `press`, `beat`, `downbeat`, `armed`, `seq_running{id}`, `seq_pattern{id,pattern}`.
+- Commands: `controller_learn {controller, control|null}` (null = monitor only),
+  `controller_cancel_learn`, `controller_identify {controller, control}`; Tauri
+  `save_controllers`, `controller_profiles`.
+- Status `controllers`: per controller `input_connected`, `output_connected`, `error`,
+  `learning`; `recent` control events; `learned` (last learned input).
+
+## 10. Ableton Link (`EngineConfig.link`)
+
+```json
+{ "enabled": false, "quantum": 4, "lead": true, "start_stop_sync": false, "lead_offset_ms": 0 }
+```
+
+- `quantum`: whole number 1…16 (beats per bar for phase alignment).
+- `lead`: push master tempo/bar phase while the master is locked to a non-manual, non-Link source.
+- Source kind `ableton_link` takes part in arbitration (default rank above `manual`);
+  older configs get it inserted automatically.
+- Command `SetLink(settings)` / Tauri `set_link {link}`: applied live, persisted.
+- Status `link`: `available` (built with the `link` feature), `enabled`, `peers`, `tempo`,
+  `phase` (0…quantum), `playing`, `leading`, `corrections`.
+

@@ -102,8 +102,7 @@ for metadata, grid, cues, waveform and phrases.
 ### Other operating systems (GitHub Actions machines)
 
 CI runs every test on Ubuntu, Windows and macOS and first prints the wake-up
-precision of the machine (`cargo run --release -p sc-time --example timing_probe`;
-run it on a show machine before trusting it).
+precision of the machine (`sync-core timing-probe`; run it on a show machine before trusting it).
 
 | | Linux (Ubuntu VM) | Windows (Server VM) | macOS (arm64 VM, 3 vCPU) |
 |---|---|---|---|
@@ -116,17 +115,44 @@ Windows needed a fix to get there: without `timeBeginPeriod(1)` waits follow
 the 15.6 ms system tick (OSC p95 was 5.6 ms, beat intervals 10 ms off).
 On the macOS VM a thread that never sleeps still loses the CPU for up to
 10 ms – the hypervisor, not the process, decides that – so the six timing
-tests fail there while all other tests pass. **macOS timing is therefore
-unverified until it is measured on a real Mac** (Apple Silicon Macs normally
-wake within ~0.1 ms). In CI these six tests run on macOS in an
+tests fail there while all other tests pass. A real Mac does not have that problem (measured with `sync-core timing-probe`,
+Apple Silicon, 12 cores, macOS, 2026-12-10):
+
+| | default thread | after `set_timing_thread` |
+|---|---|---|
+| OS sleep 10 ms / 200 ms, overshoot max | 2.6 ms / 5.0 ms | 2.5 ms / 3.4 ms |
+| `sleep_until_precise`, worst of 1–200 ms | 9.9 ms (one outlier at 10 ms) | **0.37 ms** |
+| Spinning thread, longest time without CPU | 0.06 ms | 0.11 ms |
+
+`sync-core bench` on the same Mac (OSC scheduled send → loopback receive, n=200):
+
+| Build | median | p95 | p99 | max |
+|---|---|---|---|---|
+| before the fix (whole waits up to 4 ms, 1 ms slack) | 198 µs | 430 µs | 1250 µs | 4757 µs |
+| halving waits down to 1 ms, 1.5 ms slack, QoS on sender + receiver | 187 µs | 335 µs | 1028 µs | 2815 µs |
+
+Same Mac, analysis: 197× real time, worst 256-frame block 2.2 ms (38 % of
+its 5.8 ms budget). The remaining ~1 % of sends between 1 and 3 ms late are
+well below one video frame (16.7 ms at 60 fps) and one DMX frame (~23 ms);
+the loopback figure also includes the receiving thread's wake-up. Linux
+reference: median 62 µs, p99 286 µs.
+
+Plain sleeps on macOS overshoot by roughly a quarter of their length (timer
+coalescing), which is why `sleep_until_precise` sleeps in halving steps and
+timing threads run at QoS user-interactive. In CI these six tests run on macOS in an
 informational step that may fail; every other test must pass there.
 
 **Checking a real Mac:**
 
+With the downloaded CLI (no Rust needed):
+
 ```bash
-cargo run --release -p sc-time --example timing_probe   # expect "precise" max < 0.5 ms
-cargo test --workspace -- --test-threads=1               # all tests, including timing
+./sync-core timing-probe   # verdict line: expect "OK"
+./sync-core bench          # OSC scheduling accuracy over loopback
 ```
+
+From a checkout: `cargo test --workspace -- --test-threads=1` runs all tests,
+including the timing tests.
 
 ### Not yet measured
 

@@ -1,7 +1,7 @@
 // Mirrors the JSON produced by sc-engine (serde). Keep in sync with
 // crates/sc-types, crates/sc-engine/src/status.rs and docs/INTERFACES.md.
 
-export type SourceKind = "audio" | "dj_link" | "show_kontrol" | "midi_clock" | "mtc" | "manual";
+export type SourceKind = "audio" | "dj_link" | "show_kontrol" | "midi_clock" | "mtc" | "ableton_link" | "manual";
 export type SyncStatus = "idle" | "acquiring" | "locked" | "freewheel" | "stopped";
 
 export const SOURCE_LABEL: Record<SourceKind, string> = {
@@ -10,6 +10,7 @@ export const SOURCE_LABEL: Record<SourceKind, string> = {
   show_kontrol: "ShowKontrol (TCNet)",
   midi_clock: "MIDI Clock",
   mtc: "MIDI Timecode",
+  ableton_link: "Ableton Link",
   manual: "Manual / Tap",
 };
 
@@ -160,7 +161,60 @@ export interface EngineStatus {
   log_seq: number;
   players: PlayerTrackView[];
   show: ShowStatus;
+  sequencers?: SeqStatus[];
+  controllers?: ControllersStatus;
+  link?: LinkView;
 }
+
+// ---- Ableton Link ----
+export interface LinkSettings { enabled: boolean; quantum: number; lead: boolean; start_stop_sync: boolean; lead_offset_ms: number }
+export interface LinkView { available: boolean; enabled: boolean; peers: number; tempo: number; phase: number; playing: boolean; leading: boolean; corrections: number }
+
+// ---- hardware controllers (sc-control) ----
+export type MidiIn = { type: "note"; channel: number | null; note: number } | { type: "cc"; channel: number | null; cc: number };
+export type ControlKind = "pad" | "button" | "knob" | "encoder" | "fader";
+export interface ProfileControl { id: string; label: string; kind: ControlKind; x: number; y: number; w: number; h: number; input: MidiIn | null; led: { type: string } }
+export interface ControllerProfile { id: string; name: string; port_hints: string[]; source: string; notes: string[]; width: number; height: number; controls: ProfileControl[] }
+export type ControlCommand =
+  | { cmd: "tap" } | { cmd: "beat_now" } | { cmd: "downbeat_now" } | { cmd: "halve_tempo" } | { cmd: "double_tempo" }
+  | { cmd: "nudge_ms"; ms: number } | { cmd: "arm_all" } | { cmd: "disarm_all" } | { cmd: "toggle_arm_all" }
+  | { cmd: "clock_stop" } | { cmd: "clock_resume" } | { cmd: "test_rule"; id: string }
+  | { cmd: "seq_start"; id: string } | { cmd: "seq_stop"; id: string } | { cmd: "seq_toggle"; id: string }
+  | { cmd: "seq_jump"; id: string; pattern: number } | { cmd: "seq_stop_all" };
+export type Feedback = { type: "press" } | { type: "beat" } | { type: "downbeat" } | { type: "armed" } | { type: "seq_running"; id: string } | { type: "seq_pattern"; id: string; pattern: number };
+export type ValueKind = { type: "osc"; address: string } | { type: "midi_cc"; channel: number; cc: number } | { type: "dmx"; channel: number };
+export interface ValueTarget { output: string; target: ValueKind; min: number; max: number }
+export interface Binding { control: string; label: string; color: string; feedback: Feedback; commands: ControlCommand[]; press: Action[]; release: Action[]; values: ValueTarget[] }
+export interface ControllerSetup { id: string; name: string; enabled: boolean; profile: string; in_port: string; out_port: string; lcxl_template: number; flip_grid: boolean; learned: Record<string, MidiIn>; bindings: Binding[] }
+export interface ControlEvent { controller: string; control: string | null; input: MidiIn; value: number }
+export interface ControllersStatus {
+  controllers: { id: string; input_connected: boolean; output_connected: boolean; error: string | null; learning: string | null | undefined }[];
+  recent: ControlEvent[];
+  learned: { controller: string; control: string | null; input: MidiIn } | null;
+}
+
+// ---- step sequencer (sc-seq) ----
+export type ChainMode = "loop" | "hold_last" | "stop";
+export type Launch = "bar" | "pattern_end" | "step";
+export type EnvTarget = { type: "osc"; address: string } | { type: "midi_cc"; channel: number; cc: number } | { type: "dmx"; channel: number };
+export interface Envelope {
+  output: string; target: EnvTarget; min: number; max: number;
+  attack: number; hold: number; release: number; unit: "beats" | "ms";
+  curve: "linear" | "exponential" | "smooth"; rate_hz: number; velocity: boolean;
+}
+export interface SeqLane { id: string; name: string; mute: boolean; actions: Action[]; envelope: Envelope | null }
+export interface SeqPattern { id: string; name: string; length: number; repeats: number; steps: Record<string, number[]> }
+export interface Sequencer {
+  id: string; name: string; enabled: boolean; steps_per_beat: number; chain: ChainMode; auto_start: boolean;
+  lanes: SeqLane[]; patterns: SeqPattern[];
+}
+export interface SeqPosition { pattern: number; pass: number; step: number }
+export interface SeqStatus { id: string; running: boolean; position: SeqPosition | null; queued: number | null }
+export type SeqCommand =
+  | { cmd: "start"; id: string; launch?: Launch }
+  | { cmd: "stop"; id: string }
+  | { cmd: "jump"; id: string; pattern: number; launch?: Launch }
+  | { cmd: "stop_all" };
 
 // ---- tracks, library and show (sc-track / sc-show / sc-engine) ----
 
@@ -297,6 +351,9 @@ export interface EngineConfig {
   generators: Record<string, unknown>;
   trigger_lookahead_ms: number;
   show?: Show;
+  sequencers?: Sequencer[];
+  controllers?: ControllerSetup[];
+  link?: LinkSettings;
   library_path?: string | null;
   metadata?: { enabled: boolean; query_port: number };
   [k: string]: unknown;
@@ -336,7 +393,11 @@ export type Command =
   | { cmd: "set_rules"; arg: TriggerRule[] }
   | { cmd: "test_rule"; arg: string }
   | { cmd: "clock_stop" }
-  | { cmd: "clock_resume" };
+  | { cmd: "clock_resume" }
+  | { cmd: "seq"; arg: SeqCommand }
+  | { cmd: "controller_learn"; arg: { controller: string; control: string | null } }
+  | { cmd: "controller_cancel_learn" }
+  | { cmd: "controller_identify"; arg: { controller: string; control: string } };
 
 // ----------------------------------------------------------------- stage ----
 // Mirrors `sc-stage`: the rig standing tonight. Slices come from Resolume's

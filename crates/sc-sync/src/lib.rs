@@ -82,6 +82,12 @@ impl Default for SyncConfig {
                 }
                 SourceKind::DjLink | SourceKind::ShowKontrol => s.timeout_ms = 1200.0,
                 SourceKind::MidiClock => s.timeout_ms = 500.0,
+                // Session state is sampled every few ms; "playing" only exists
+                // with start/stop sync, so it is not required.
+                SourceKind::AbletonLink => {
+                    s.timeout_ms = 1000.0;
+                    s.require_playing = false;
+                }
                 _ => {}
             }
             sources.insert(k, s);
@@ -94,11 +100,34 @@ impl Default for SyncConfig {
                 SourceKind::Audio,
                 SourceKind::MidiClock,
                 SourceKind::Mtc,
+                SourceKind::AbletonLink,
                 SourceKind::Manual,
             ],
             sources,
             switch_dwell_ms: 1000.0,
             clock: ClockConfig::default(),
+        }
+    }
+}
+
+impl SyncConfig {
+    /// Configs saved by older versions do not know newer sources: insert them
+    /// into the priority list just above `Manual` (or at the end) and give them
+    /// default settings.
+    pub fn add_missing_sources(&mut self) {
+        let defaults = SyncConfig::default();
+        for k in SourceKind::ALL {
+            if !self.priority.contains(&k) {
+                let at = self
+                    .priority
+                    .iter()
+                    .position(|&p| p == SourceKind::Manual)
+                    .unwrap_or(self.priority.len());
+                self.priority.insert(at, k);
+            }
+            self.sources
+                .entry(k)
+                .or_insert_with(|| defaults.sources.get(&k).cloned().unwrap_or_default());
         }
     }
 }
@@ -132,7 +161,8 @@ pub struct SyncEngine {
 }
 
 impl SyncEngine {
-    pub fn new(cfg: SyncConfig) -> Self {
+    pub fn new(mut cfg: SyncConfig) -> Self {
+        cfg.add_missing_sources();
         Self {
             clock: MasterClock::new(cfg.clock.clone()),
             cfg,
@@ -147,7 +177,8 @@ impl SyncEngine {
     pub fn config(&self) -> &SyncConfig {
         &self.cfg
     }
-    pub fn set_config(&mut self, cfg: SyncConfig) {
+    pub fn set_config(&mut self, mut cfg: SyncConfig) {
+        cfg.add_missing_sources();
         self.clock.set_config(cfg.clock.clone());
         self.cfg = cfg;
     }

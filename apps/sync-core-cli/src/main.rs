@@ -141,6 +141,8 @@ enum Cmd {
     },
     /// Benchmarks: analysis speed and output scheduling accuracy.
     Bench,
+    /// How precisely this machine wakes threads (check a show machine).
+    TimingProbe,
 }
 
 fn main() -> Result<()> {
@@ -186,6 +188,10 @@ fn main() -> Result<()> {
         } => db_query(ip, track, slot, device, json),
         Cmd::DjlinkMonitor { duration } => djlink_monitor(duration),
         Cmd::Bench => bench(),
+        Cmd::TimingProbe => {
+            sc_time::probe::report();
+            Ok(())
+        }
     }
 }
 
@@ -790,7 +796,9 @@ fn bench() -> Result<()> {
         block_s * 1e3
     );
 
-    // 2. Output scheduling accuracy over UDP loopback.
+    // 2. Output scheduling accuracy over UDP loopback. The receiving thread
+    // is the measuring instrument: give it timing priority too.
+    sc_time::set_timing_thread();
     let rx = std::net::UdpSocket::bind("127.0.0.1:0")?;
     rx.set_read_timeout(Some(Duration::from_millis(500)))?;
     let port = rx.local_addr()?.port();

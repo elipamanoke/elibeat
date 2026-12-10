@@ -108,10 +108,7 @@ fn track(st: State<AppState>, player: u8) -> R<Option<sc_track::TrackData>> {
 
 /// Import a rekordbox USB/SD export into the library (runs on a worker thread).
 #[tauri::command]
-async fn import_library(
-    st: State<'_, AppState>,
-    path: String,
-) -> R<sc_rekordbox::ImportReport> {
+async fn import_library(st: State<'_, AppState>, path: String) -> R<sc_rekordbox::ImportReport> {
     // The engine lock is held only to read the library path; the import
     // itself goes through Engine::import_library which locks the library.
     let g = st.engine.lock();
@@ -146,6 +143,42 @@ fn save_show(st: State<AppState>, show: sc_show::Show) -> R<()> {
     e.set_show(show).map_err(err)?;
     e.config().save(&st.config_path).map_err(err)?;
     Ok(())
+}
+
+/// Apply the step sequencers live and persist them in the configuration file.
+#[tauri::command]
+fn save_sequencers(st: State<AppState>, sequencers: Vec<sc_seq::Sequencer>) -> R<()> {
+    let mut g = st.engine.lock();
+    let e = g.as_mut().ok_or("engine not running")?;
+    e.set_sequencers(sequencers).map_err(err)?;
+    e.config().save(&st.config_path).map_err(err)?;
+    Ok(())
+}
+
+/// Apply the controller mappings live and persist them.
+#[tauri::command]
+fn save_controllers(st: State<AppState>, controllers: Vec<sc_control::ControllerSetup>) -> R<()> {
+    let mut g = st.engine.lock();
+    let e = g.as_mut().ok_or("engine not running")?;
+    e.set_controllers(controllers).map_err(err)?;
+    e.config().save(&st.config_path).map_err(err)?;
+    Ok(())
+}
+
+/// Ableton Link settings: applied live (no engine restart) and persisted.
+#[tauri::command]
+fn set_link(st: State<AppState>, link: sc_engine::link::LinkSettings) -> R<()> {
+    let mut g = st.engine.lock();
+    let e = g.as_mut().ok_or("engine not running")?;
+    e.set_link(link).map_err(err)?;
+    e.config().save(&st.config_path).map_err(err)?;
+    Ok(())
+}
+
+/// Built-in controller profiles (layout, documented messages, LED addressing).
+#[tauri::command]
+fn controller_profiles() -> Vec<sc_control::profiles::Profile> {
+    sc_control::profiles::all()
 }
 
 // ------------------------------------------------------------- stage ----
@@ -377,6 +410,10 @@ fn main() {
             library_search,
             library_track,
             save_show,
+            save_sequencers,
+            save_controllers,
+            set_link,
+            controller_profiles,
             stage_get,
             stage_set,
             stage_load_file,

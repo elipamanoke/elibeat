@@ -150,6 +150,15 @@ pub struct EngineConfig {
     /// Track-bound show cues, phrase and track triggers.
     #[serde(default)]
     pub show: sc_show::Show,
+    /// Step sequencers (patterns, lanes, envelopes).
+    #[serde(default)]
+    pub sequencers: Vec<sc_seq::Sequencer>,
+    /// Hardware MIDI controllers and their mappings.
+    #[serde(default)]
+    pub controllers: Vec<sc_control::ControllerSetup>,
+    /// Ableton Link (source and/or leader).
+    #[serde(default)]
+    pub link: crate::link::LinkSettings,
     /// Stage show (patterns, looks, cues) for lamps and video slices.
     #[serde(default)]
     pub stage: StageSettings,
@@ -194,6 +203,9 @@ impl Default for EngineConfig {
             metadata: MetadataSettings::default(),
             library_path: None,
             show: sc_show::Show::default(),
+            sequencers: Vec::new(),
+            controllers: Vec::new(),
+            link: crate::link::LinkSettings::default(),
             stage: StageSettings::default(),
         }
     }
@@ -237,6 +249,23 @@ impl EngineConfig {
         for o in self.show.outputs() {
             if !ids.contains(&o.as_str()) {
                 anyhow::bail!("show targets unknown output '{o}'");
+            }
+        }
+        sc_seq::validate_all(&self.sequencers).map_err(|e| anyhow::anyhow!(e))?;
+        for sq in &self.sequencers {
+            for o in sq.outputs() {
+                if !ids.contains(&o.as_str()) {
+                    anyhow::bail!("sequencer '{}' targets unknown output '{o}'", sq.id);
+                }
+            }
+        }
+        sc_control::validate_all(&self.controllers).map_err(|e| anyhow::anyhow!(e))?;
+        self.link.validate().map_err(|e| anyhow::anyhow!(e))?;
+        for c in &self.controllers {
+            for o in c.outputs() {
+                if !ids.contains(&o.as_str()) {
+                    anyhow::bail!("controller '{}' targets unknown output '{o}'", c.id);
+                }
             }
         }
         let max_lat = self
