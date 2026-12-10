@@ -384,3 +384,56 @@ fn a_thinned_layer_leaves_an_equal_layer_underneath_alone() {
         );
     }
 }
+
+/// A clock stopped and started again by a tapped or typed tempo begins at
+/// beat 0. A cue waiting for the next bar takes the next bar of the new
+/// count, not the bar it was waiting for in the old one.
+#[test]
+fn a_waiting_cue_takes_the_next_bar_after_the_clock_restarts() {
+    let m = stage();
+    let mut p = Player::new(show(&m));
+    p.advance(600.5, 4.0);
+    assert!(p.go("A", 600.5, 4.0));
+    // Restart at beat 0 before beat 604 came.
+    let mut b = 0.0;
+    while b < 8.0 && p.current().is_none() {
+        p.advance(b, 4.0);
+        b += 0.25;
+    }
+    assert_eq!(
+        p.current(),
+        Some("A"),
+        "landed within two bars of the restart"
+    );
+}
+
+/// After such a restart the list goes on stepping at every phrase of the new
+/// count instead of waiting for the phrase it had reached before.
+#[test]
+fn the_list_keeps_stepping_after_the_clock_restarts() {
+    let m = stage();
+    let mut s = show(&m);
+    s.cue_list.advance_every_bars = Some(8);
+    let mut p = Player::new(s);
+    let mut b = 0.0;
+    while b < 600.0 {
+        p.advance(b, 4.0);
+        b += 0.25;
+    }
+    let before = p.current().map(str::to_string);
+    let mut seen = vec![before.clone()];
+    let mut b = 0.0;
+    while b < 72.0 {
+        p.advance(b, 4.0);
+        let c = p.current().map(str::to_string);
+        if seen.last() != Some(&c) {
+            seen.push(c);
+        }
+        b += 0.25;
+    }
+    assert_eq!(
+        seen.len(),
+        3,
+        "two steps, at beats 32 and 64 of the new count: {seen:?}"
+    );
+}
