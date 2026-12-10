@@ -59,7 +59,9 @@ Order of implementation; each item gets its own status rows when built.
    documents a way to *list* its content. Otherwise: user-maintained target
    lists (name → OSC/MIDI address) with import from CSV; ONYX and MagicQ OSC
    playback addresses as presets. To be checked per product before building.
-4. **MIDI controller mapping** (Akai APC/MPD/MPK, Novation Launchpad/Launch
+4. **MIDI controller mapping** — ✅ built (STATUS K) for APC40 mkII, APC mini
+   mk2, Launchpad X, Launch Control XL + generic; open: pages/shift layer, MIDI
+   thru, real-hardware test. Original plan: (Akai APC/MPD/MPK, Novation Launchpad/Launch
    Control): MIDI learn; one button → several actions in several programs
    (SYNC CORE functions, OSC to Resolume, MIDI to ONYX …); a controller view
    that shows every button with its functions and colour; LED feedback where
@@ -70,6 +72,25 @@ Order of implementation; each item gets its own status rows when built.
    the clock and show shared cues with countdowns, department filters
    (light / video / stage), messages to all or one department; optional
    browser clients. Own UDP/WebSocket protocol, documented in INTERFACES.
+
+## Phase 11 – ideas from Pulse (Hybrid Constructs), planned
+
+From the analysis in INTEGRATIONS → "Pulse". Own implementation, nothing copied.
+
+1. **Tap-lock ("classic") mode** for the audio source: after a tap, detection
+   may only move the tempo within ±N BPM of the tapped tempo and never shifts
+   the downbeat by itself; a DETECT button/command offers the detector's tempo
+   as a suggestion the operator accepts.
+2. **"Manual always wins"**: a tap/beat-now/downbeat-now overrides the active
+   source until the detector agrees again (today manual is a normal source in
+   the priority list).
+3. **Lost-beat indication**: freewheel shown as a clear grey state on beat
+   lights, mini window and controller LEDs (data is already in the status).
+4. **Beat sharing over the network** as part of the peer link (phase 10.5):
+   followers take tempo + beat phase + downbeat from a leader instance.
+5. **grandMA3 output preset** (OSC; addresses only from the MA3 manual).
+6. **Per-output latency in beats/frames** shown next to ms (video chains).
+7. **Ableton Link output** — blocked by the open licence decision (GPL).
 
 ## Risks
 

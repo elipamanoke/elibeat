@@ -205,3 +205,32 @@ and recent show firings.
   `{"cmd":"stop","id":…}`, `{"cmd":"jump","id":…,"pattern":1,"launch":"pattern_end"|"bar"|"step"}`, `{"cmd":"stop_all"}`.
 * Status: `EngineStatus.sequencers[] = { id, running, position: { pattern, pass, step } | null, queued }`.
 * Tauri: `save_sequencers(sequencers)` applies live and persists.
+
+## 9. Hardware controllers (`EngineConfig.controllers`)
+
+```json
+{ "id": "apcmini", "name": "APC mini mk2", "enabled": true, "profile": "apc_mini_mk2",
+  "in_port": "APC mini mk2", "out_port": "", "lcxl_template": 8, "flip_grid": false,
+  "learned": { "knob1": { "type": "cc", "channel": 8, "cc": 13 } },
+  "bindings": [
+    { "control": "pad56", "label": "Clip 1", "color": "#3fe0ff", "feedback": { "type": "press" },
+      "commands": [ { "cmd": "seq_jump", "id": "seq1", "pattern": 0 } ],
+      "press":   [ { "type": "osc", "output": "resolume", "address": "/composition/layers/1/clips/1/connect", "args": [ { "type": "int", "value": 1 } ] } ],
+      "release": [],
+      "values":  [] } ] }
+```
+
+- `profile`: `apc_mini_mk2`, `apc40_mk2`, `launchpad_x`, `launch_control_xl`, `generic`.
+  Port names are matched as substrings; empty `out_port` = same name as `in_port`.
+- `commands[].cmd`: `tap`, `beat_now`, `downbeat_now`, `halve_tempo`, `double_tempo`,
+  `nudge_ms{ms}`, `arm_all`, `disarm_all`, `toggle_arm_all`, `clock_stop`, `clock_resume`,
+  `test_rule{id}`, `seq_start{id}`, `seq_stop{id}`, `seq_toggle{id}`, `seq_jump{id,pattern}`, `seq_stop_all`.
+- `press` / `release`: the same actions as trigger rules (section 2), sent immediately.
+- `values[]`: `{output, target: {type:"osc",address} | {type:"midi_cc",channel,cc} | {type:"dmx",channel}, min, max}`;
+  the control position (0…1) is scaled to min…max.
+- `feedback.type`: `press`, `beat`, `downbeat`, `armed`, `seq_running{id}`, `seq_pattern{id,pattern}`.
+- Commands: `controller_learn {controller, control|null}` (null = monitor only),
+  `controller_cancel_learn`, `controller_identify {controller, control}`; Tauri
+  `save_controllers`, `controller_profiles`.
+- Status `controllers`: per controller `input_connected`, `output_connected`, `error`,
+  `learning`; `recent` control events; `learned` (last learned input).

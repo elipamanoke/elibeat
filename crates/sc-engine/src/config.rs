@@ -125,6 +125,9 @@ pub struct EngineConfig {
     /// Step sequencers (patterns, lanes, envelopes).
     #[serde(default)]
     pub sequencers: Vec<sc_seq::Sequencer>,
+    /// Hardware MIDI controllers and their mappings.
+    #[serde(default)]
+    pub controllers: Vec<sc_control::ControllerSetup>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -167,6 +170,7 @@ impl Default for EngineConfig {
             library_path: None,
             show: sc_show::Show::default(),
             sequencers: Vec::new(),
+            controllers: Vec::new(),
         }
     }
 }
@@ -216,6 +220,14 @@ impl EngineConfig {
             for o in sq.outputs() {
                 if !ids.contains(&o.as_str()) {
                     anyhow::bail!("sequencer '{}' targets unknown output '{o}'", sq.id);
+                }
+            }
+        }
+        sc_control::validate_all(&self.controllers).map_err(|e| anyhow::anyhow!(e))?;
+        for c in &self.controllers {
+            for o in c.outputs() {
+                if !ids.contains(&o.as_str()) {
+                    anyhow::bail!("controller '{}' targets unknown output '{o}'", c.id);
                 }
             }
         }

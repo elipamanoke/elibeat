@@ -3486,6 +3486,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sc-control"
+version = "0.1.0"
+dependencies = [
+ "sc-events",
+ "sc-output",
+ "sc-seq",
+ "sc-types",
+ "serde",
+]
+
+[[package]]
 name = "sc-djlink"
 version = "0.1.0"
 dependencies = [
@@ -3520,6 +3531,7 @@ dependencies = [
  "parking_lot",
  "sc-audio-io",
  "sc-clock",
+ "sc-control",
  "sc-djlink",
  "sc-dsp",
  "sc-events",
@@ -4116,6 +4128,7 @@ dependencies = [
  "parking_lot",
  "sc-adapters",
  "sc-audio-io",
+ "sc-control",
  "sc-djlink",
  "sc-engine",
  "sc-output",

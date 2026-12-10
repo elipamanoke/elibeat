@@ -31,6 +31,7 @@ sc-track = { path = "../../../crates/sc-track" }
 sc-rekordbox = { path = "../../../crates/sc-rekordbox" }
 sc-show = { path = "../../../crates/sc-show" }
 sc-seq = { path = "../../../crates/sc-seq" }
+sc-control = { path = "../../../crates/sc-control" }
 
 [features]
 default = []

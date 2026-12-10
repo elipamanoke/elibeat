@@ -12,6 +12,7 @@ members = [
     "crates/sc-rekordbox",
     "crates/sc-show",
     "crates/sc-seq",
+    "crates/sc-control",
     "crates/sc-djlink",
     "crates/sc-showkontrol",
     "crates/sc-output",
@@ -42,6 +43,7 @@ sc-track = { path = "crates/sc-track" }
 sc-rekordbox = { path = "crates/sc-rekordbox" }
 sc-show = { path = "crates/sc-show" }
 sc-seq = { path = "crates/sc-seq" }
+sc-control = { path = "crates/sc-control" }
 sc-djlink = { path = "crates/sc-djlink" }
 sc-showkontrol = { path = "crates/sc-showkontrol" }
 sc-output = { path = "crates/sc-output", default-features = false }

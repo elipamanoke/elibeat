@@ -151,6 +151,22 @@ fn save_sequencers(st: State<AppState>, sequencers: Vec<sc_seq::Sequencer>) -> R
     Ok(())
 }
 
+/// Apply the controller mappings live and persist them.
+#[tauri::command]
+fn save_controllers(st: State<AppState>, controllers: Vec<sc_control::ControllerSetup>) -> R<()> {
+    let mut g = st.engine.lock();
+    let e = g.as_mut().ok_or("engine not running")?;
+    e.set_controllers(controllers).map_err(err)?;
+    e.config().save(&st.config_path).map_err(err)?;
+    Ok(())
+}
+
+/// Built-in controller profiles (layout, documented messages, LED addressing).
+#[tauri::command]
+fn controller_profiles() -> Vec<sc_control::profiles::Profile> {
+    sc_control::profiles::all()
+}
+
 #[derive(Serialize)]
 struct Devices {
     audio: Vec<sc_audio_io::DeviceInfo>,
@@ -221,7 +237,9 @@ fn main() {
             library_search,
             library_track,
             save_show,
-            save_sequencers
+            save_sequencers,
+            save_controllers,
+            controller_profiles
         ])
         .run(tauri::generate_context!())
         .expect("error while running SYNC CORE");

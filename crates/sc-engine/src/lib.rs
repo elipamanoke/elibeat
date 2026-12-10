@@ -19,6 +19,7 @@
 
 pub mod analysis;
 pub mod config;
+pub mod controllers;
 pub mod engine;
 pub mod logbuf;
 pub mod midi_in;

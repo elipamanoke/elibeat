@@ -129,8 +129,26 @@ not have to run alongside it.
 | Envelopes per lane (attack / hold / release, beats or ms, linear / exponential / smooth) | ✅ | rendered at 1…200 Hz as OSC float, MIDI CC or DMX channel; retrigger restarts; resting value sent exactly at the end of the release; only changed values are sent |
 | Live editing | ✅ | saving keeps running sequencers at their chain position |
 | Sequencer UI (grid, velocity, chain with pass counter, lane targets, envelope editor + preview) | 🧪 | verified in the browser simulation; not yet against a real Resolume/ONYX/MagicQ |
-| Start/stop/jump from a MIDI controller | ❌ | planned with controller mapping (ROADMAP 10) |
+| Start/stop/jump from a MIDI controller | ✅ | via controller bindings (section K) |
 | Swing, probability, per-step parameter locks | ❌ | |
+
+## K – Hardware controllers (`sc-control`, Controllers tab)
+
+Hardware not yet tested on real devices: all bytes come from the vendors'
+programmer documents (see INTEGRATIONS → "MIDI controllers").
+
+| Feature | Status | Notes |
+|---|---|---|
+| Profiles: APC mini mk2, APC40 mkII, Launchpad X, Launch Control XL, generic | ✅ / 🟡 | layouts and note/CC numbers from the vendor PDFs; APC40 clip-grid orientation is not documented (option *flip clip grid* + IDENTIFY); Launch Control XL factory template numbers are not in its document → every control is learned |
+| MIDI learn, monitor, identify (light one control white for 1 s) | ✅ | learned inputs are stored per controller in the config |
+| One control → several programs | ✅ | per binding: SYNC CORE commands + press/release actions to any outputs (OSC, MIDI, DMX) + value targets for faders/knobs/encoders |
+| SYNC CORE commands | ✅ | tap, beat/downbeat now, ÷2/×2, nudge, arm/disarm/toggle, clock stop/resume, fire rule, sequencer start/stop/toggle/jump/stop-all |
+| LED feedback (binding colour; pressed / beat / downbeat / armed / sequencer running / pattern playing, queued pattern blinks) | ✅ | Akai RGB palette (128 entries from the APC mini mk2 document, identical in the APC40 document), Launchpad X RGB SysEx, Launch Control XL red/green; only changed LEDs are sent, 30 Hz; blink locked to the beat phase |
+| Hot-plug | ✅ | ports are retried every 2 s; LEDs are re-sent after reconnect |
+| Controllers tab: drawing coloured by binding, binding editor, "button → functions" table filterable by program / 2+ programs | 🧪 | verified in the browser simulation |
+| Encoders (APC40 tempo/cue relative) | ✅ | accumulated into 0…1 |
+| Pages / banks, shift layer, MIDI thru to other software | ❌ | |
+| Real-hardware test | ❌ | waiting for the devices |
 
 ## H – User interface
 

@@ -74,6 +74,23 @@ pub enum Command {
     SetSequencers(Vec<sc_seq::Sequencer>),
     /// Start / stop / jump a sequencer.
     Seq(sc_seq::SeqCommand),
+    /// Start the sequencer if stopped, stop it if running.
+    SeqToggle(String),
+    /// Arm all outputs if none is armed, otherwise disarm all.
+    ToggleArmAll,
+    /// Replace the hardware controller mappings.
+    SetControllers(Vec<sc_control::ControllerSetup>),
+    /// Report the next message of a controller (and store it for `control`).
+    ControllerLearn {
+        controller: String,
+        control: Option<String>,
+    },
+    ControllerCancelLearn,
+    /// Light one control white for a second.
+    ControllerIdentify {
+        controller: String,
+        control: String,
+    },
 }
 
 struct Shared {
@@ -392,6 +409,25 @@ impl Engine {
         Ok(())
     }
 
+    /// Replace the controller mappings live. Validates them and their outputs;
+    /// the caller persists the configuration.
+    pub fn set_controllers(
+        &mut self,
+        list: Vec<sc_control::ControllerSetup>,
+    ) -> anyhow::Result<()> {
+        sc_control::validate_all(&list).map_err(|e| anyhow::anyhow!(e))?;
+        for c in &list {
+            for o in c.outputs() {
+                if !self.cfg.outputs.iter().any(|x| x.id == o) {
+                    anyhow::bail!("controller '{}' targets unknown output '{o}'", c.id);
+                }
+            }
+        }
+        self.cfg.controllers = list.clone();
+        self.command(Command::SetControllers(list));
+        Ok(())
+    }
+
     /// Search the library (title/artist substring) – for the show editor.
     pub fn library_search(&self, q: &str, limit: usize) -> Vec<sc_track::TrackMeta> {
         let q = q.to_lowercase();
@@ -473,6 +509,10 @@ fn core_loop(ctx: CoreCtx) {
         djlink,
         mut midi_view,
     } = ctx;
+    // Commands produced inside the core (controller buttons). A separate channel:
+    // holding a clone of the public command sender here would keep that channel
+    // alive forever, and the core exits only when it disconnects.
+    let (cmd_tx, ctl_cmd_rx) = unbounded::<Command>();
     let t_start = sc_time::now_ns();
     let mut sync = SyncEngine::new(cfg.sync.clone());
     let mut dj = DjLinkState::new(cfg.djlink.master, cfg.djlink.latency_ms);
@@ -520,6 +560,10 @@ fn core_loop(ctx: CoreCtx) {
         (cfg.trigger_lookahead_ms * 1e6) as MonoNs,
     );
     let mut seq_fired: Vec<sc_seq::SeqFired> = Vec::new();
+    let mut ctl = crate::controllers::ControllerHub::new(cfg.controllers.clone());
+    let mut ctl_fb = sc_control::FeedbackState::default();
+    let mut ctl_fb_at: MonoNs = 0;
+    let mut ctl_learned = Vec::new();
     let mut show = sc_show::ShowEngine::new(cfg.show.clone());
     let mut show_fired: Vec<sc_show::ShowFired> = Vec::new();
     let mut show_log: std::collections::VecDeque<sc_show::ShowFired> =
@@ -561,7 +605,7 @@ fn core_loop(ctx: CoreCtx) {
 
         // ---------- commands ----------
         loop {
-            match cmd.try_recv() {
+            match ctl_cmd_rx.try_recv().or_else(|_| cmd.try_recv()) {
                 Ok(Command::SetSequencers(list)) => {
                     if let Err(e) = sc_seq::validate_all(&list) {
                         log.error("sequencer", e);
@@ -570,6 +614,65 @@ fn core_loop(ctx: CoreCtx) {
                     log.info("sequencer", format!("{} sequencer(s) loaded", list.len()));
                     seqs.set(list.clone());
                     cfg.sequencers = list;
+                }
+                Ok(Command::SeqToggle(id)) => {
+                    let snap = sync.snapshot(now);
+                    let running = seqs
+                        .status(&snap, now)
+                        .iter()
+                        .any(|s| s.id == id && s.running);
+                    let c = if running {
+                        sc_seq::SeqCommand::Stop { id }
+                    } else {
+                        sc_seq::SeqCommand::Start {
+                            id,
+                            launch: sc_seq::Launch::Bar,
+                        }
+                    };
+                    seqs.command(&c, &snap, now);
+                }
+                Ok(Command::SetControllers(list)) => {
+                    if let Err(e) = sc_control::validate_all(&list) {
+                        log.error("controller", e);
+                        continue;
+                    }
+                    log.info(
+                        "controller",
+                        format!("{} controller(s) configured", list.len()),
+                    );
+                    ctl.set(list.clone(), &log);
+                    cfg.controllers = list;
+                }
+                Ok(Command::ControllerLearn {
+                    controller,
+                    control,
+                }) => {
+                    if !ctl.learn(&controller, control) {
+                        log.warn("controller", format!("unknown controller '{controller}'"));
+                    }
+                }
+                Ok(Command::ControllerCancelLearn) => ctl.cancel_learn(),
+                Ok(Command::ControllerIdentify {
+                    controller,
+                    control,
+                }) => {
+                    ctl.identify(&controller, &control, now);
+                }
+                Ok(Command::ToggleArmAll) => {
+                    let any = cfg.outputs.iter().any(|o| outputs.is_armed(&o.id));
+                    handle_command(
+                        Command::ArmAll(!any),
+                        now,
+                        &mut sync,
+                        &mut triggers,
+                        &mut tap,
+                        &mut dj,
+                        &outputs,
+                        analysis_tx.as_ref(),
+                        &log,
+                        &mut sched,
+                        &mut cfg,
+                    );
                 }
                 Ok(Command::Seq(c)) => {
                     let snap = sync.snapshot(now);
@@ -632,6 +735,7 @@ fn core_loop(ctx: CoreCtx) {
                 ),
                 Err(crossbeam_channel::TryRecvError::Empty) => break,
                 Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                    ctl.shutdown(&log);
                     outputs.arm("*", false);
                     return;
                 }
@@ -737,6 +841,39 @@ fn core_loop(ctx: CoreCtx) {
         triggers.tick(&snap, &musical, now, &mut sched);
         seqs.tick(&snap, now, &mut sched, &mut seq_fired);
         seq_fired.clear();
+        if now - ctl_fb_at > 30_000_000 && !cfg.controllers.is_empty() {
+            ctl_fb_at = now;
+            let pos = snap.beat_position + (now - snap.at_ns) as f64 * snap.bpm / 60e9;
+            let bpb = snap.beats_per_bar.max(1) as i64;
+            let origin = snap.beat_number - snap.beat_in_bar as i64;
+            ctl_fb = sc_control::FeedbackState {
+                beat_phase: pos.rem_euclid(1.0),
+                beat_in_bar: (pos.floor() as i64 - origin).rem_euclid(bpb) as u8,
+                running: snap.bpm > 1.0
+                    && matches!(
+                        snap.status,
+                        sc_types::SyncStatus::Locked
+                            | sc_types::SyncStatus::Freewheel
+                            | sc_types::SyncStatus::Acquiring
+                    ),
+                any_armed: cfg.outputs.iter().any(|o| outputs.is_armed(&o.id)),
+                seqs: seqs.status(&snap, now),
+            };
+        }
+        ctl.tick(
+            now,
+            &snap,
+            &ctl_fb,
+            &mut sched,
+            &cmd_tx,
+            &log,
+            &mut ctl_learned,
+        );
+        for (id, l) in ctl_learned.drain(..) {
+            if let Some(c) = cfg.controllers.iter_mut().find(|c| c.id == id) {
+                c.learned = l;
+            }
+        }
 
         // ---------- loaded tracks + show ----------
         let present: Vec<u8> = dj.players.keys().copied().collect();
@@ -910,6 +1047,7 @@ fn core_loop(ctx: CoreCtx) {
                     library_path: cfg.library_path.as_ref().map(|p| p.display().to_string()),
                 },
                 sequencers: seqs.status(&snap, now),
+                controllers: ctl.status(),
             };
             *shared.status.lock() = Some(st);
         }
@@ -1096,6 +1234,12 @@ fn handle_command(
         | Command::LibraryChanged
         | Command::RefreshTracks
         | Command::SetSequencers(_)
-        | Command::Seq(_) => {}
+        | Command::Seq(_)
+        | Command::SeqToggle(_)
+        | Command::ToggleArmAll
+        | Command::SetControllers(_)
+        | Command::ControllerLearn { .. }
+        | Command::ControllerCancelLearn
+        | Command::ControllerIdentify { .. } => {}
     }
 }

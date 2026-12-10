@@ -1,0 +1,17 @@
+[package]
+name = "sc-control"
+description = "SYNC CORE controller mapping: device profiles (APC40 mkII, APC mini mk2, Launchpad X, Launch Control XL), LED feedback, bindings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+sc-events = { workspace = true }
+sc-output = { workspace = true }
+sc-seq = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -161,6 +161,30 @@ export interface EngineStatus {
   players: PlayerTrackView[];
   show: ShowStatus;
   sequencers?: SeqStatus[];
+  controllers?: ControllersStatus;
+}
+
+// ---- hardware controllers (sc-control) ----
+export type MidiIn = { type: "note"; channel: number | null; note: number } | { type: "cc"; channel: number | null; cc: number };
+export type ControlKind = "pad" | "button" | "knob" | "encoder" | "fader";
+export interface ProfileControl { id: string; label: string; kind: ControlKind; x: number; y: number; w: number; h: number; input: MidiIn | null; led: { type: string } }
+export interface ControllerProfile { id: string; name: string; port_hints: string[]; source: string; notes: string[]; width: number; height: number; controls: ProfileControl[] }
+export type ControlCommand =
+  | { cmd: "tap" } | { cmd: "beat_now" } | { cmd: "downbeat_now" } | { cmd: "halve_tempo" } | { cmd: "double_tempo" }
+  | { cmd: "nudge_ms"; ms: number } | { cmd: "arm_all" } | { cmd: "disarm_all" } | { cmd: "toggle_arm_all" }
+  | { cmd: "clock_stop" } | { cmd: "clock_resume" } | { cmd: "test_rule"; id: string }
+  | { cmd: "seq_start"; id: string } | { cmd: "seq_stop"; id: string } | { cmd: "seq_toggle"; id: string }
+  | { cmd: "seq_jump"; id: string; pattern: number } | { cmd: "seq_stop_all" };
+export type Feedback = { type: "press" } | { type: "beat" } | { type: "downbeat" } | { type: "armed" } | { type: "seq_running"; id: string } | { type: "seq_pattern"; id: string; pattern: number };
+export type ValueKind = { type: "osc"; address: string } | { type: "midi_cc"; channel: number; cc: number } | { type: "dmx"; channel: number };
+export interface ValueTarget { output: string; target: ValueKind; min: number; max: number }
+export interface Binding { control: string; label: string; color: string; feedback: Feedback; commands: ControlCommand[]; press: Action[]; release: Action[]; values: ValueTarget[] }
+export interface ControllerSetup { id: string; name: string; enabled: boolean; profile: string; in_port: string; out_port: string; lcxl_template: number; flip_grid: boolean; learned: Record<string, MidiIn>; bindings: Binding[] }
+export interface ControlEvent { controller: string; control: string | null; input: MidiIn; value: number }
+export interface ControllersStatus {
+  controllers: { id: string; input_connected: boolean; output_connected: boolean; error: string | null; learning: string | null | undefined }[];
+  recent: ControlEvent[];
+  learned: { controller: string; control: string | null; input: MidiIn } | null;
 }
 
 // ---- step sequencer (sc-seq) ----
@@ -322,6 +346,7 @@ export interface EngineConfig {
   trigger_lookahead_ms: number;
   show?: Show;
   sequencers?: Sequencer[];
+  controllers?: ControllerSetup[];
   library_path?: string | null;
   metadata?: { enabled: boolean; query_port: number };
   [k: string]: unknown;
@@ -362,4 +387,7 @@ export type Command =
   | { cmd: "test_rule"; arg: string }
   | { cmd: "clock_stop" }
   | { cmd: "clock_resume" }
-  | { cmd: "seq"; arg: SeqCommand };
+  | { cmd: "seq"; arg: SeqCommand }
+  | { cmd: "controller_learn"; arg: { controller: string; control: string | null } }
+  | { cmd: "controller_cancel_learn" }
+  | { cmd: "controller_identify"; arg: { controller: string; control: string } };

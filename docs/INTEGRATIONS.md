@@ -137,6 +137,31 @@ single rule for exactly this purpose.
   `/sync-core/bpm`, `/sync-core/drop` – assign with OSC learn. The OSC state
   stream (`/sync-core/phase` etc.) gives continuous ramps for modulation.
 
+## MIDI controllers (Akai, Novation) – input + LED feedback
+
+Facts taken from the vendor documents the user supplied (not from memory):
+
+| Device | Document | Used facts |
+|---|---|---|
+| APC mini mk2 | *APC mini mk2 – Communication Protocol v1.0* (Akai) | pads note 0x00 (bottom-left)…0x3F (top-right); track buttons 0x64–0x6B, scene 0x70–0x77, shift 0x7A; faders CC 0x30–0x38; RGB LED = note-on, channel 0–6 brightness 10–100 %, velocity = 128-colour palette; single LEDs 0 off / 1 on / 2 blink; introduction SysEx `F0 47 7F 4F 60 00 04 00 …` |
+| APC40 mkII | *APC40 Mk2 Communications Protocol v1.2* (Akai) | introduction `F0 47 7F 29 60 00 04 42 …` (Alternate Ableton Live mode); clip launch notes 0x00–0x27, scene 0x52–0x56; per-track buttons on channel = track; faders CC 7 ch 1–8, master CC 0x0E, crossfader 0x0F, knobs CC 0x10–0x17 / 0x30–0x37; tempo 0x0D and cue 0x2F relative; same palette as the APC mini mk2. **Not documented:** whether note 0x00 is the top or bottom clip row → *flip clip grid* |
+| Launchpad X | *Launchpad X Programmer's Reference Manual* (Novation) | use the second port ("LPX MIDI"); programmer mode `F0 00 20 29 02 0C 0E 01 F7` (back: `…0E 00 F7`); grid notes 11–88 (row 1 bottom), side CC 19…89, top CC 91–98, logo 99; RGB SysEx `F0 00 20 29 02 0C 03 03 <index> <r> <g> <b> F7` (0–127) |
+| Launch Control XL | *Launch Control XL Programmer's Reference Guide* (Novation) | LED SysEx `F0 00 20 29 02 11 78 <template> <index> <value> F7`; value = 16·green + red + 12; LED indices 0–23 knobs, 24–31/32–39 buttons, 40–47 side/navigation; templates 0–7 user, 8–15 factory. The factory template's note/CC numbers are **not** in the document → learn |
+
+## Pulse by Hybrid Constructs (reference only, not integrated)
+
+Read from the vendor pages via web search (the site itself is blocked from the
+build environment): beat detection from system audio or line-in with downbeat;
+holds tempo through breaks (shown grey); tap / resync / half / double, a tap
+always overrides the detector; "Classic" mode keeps the tempo within ±10 BPM of
+the last tap and never moves the downbeat by itself, a DETECT button suggests a
+new tempo; outputs Ableton Link, MIDI clock + mappable MIDI, OSC and "PulseNet"
+(beat shared with every machine on the network); grandMA3 and Resolume
+plugins; latency compensation; custom colours. Sources:
+hybridconstructs.com/pulse, /pulse/whats-new, /support/pulse/overview,
+/support/pulse/audio-preferences, /product/pulsecontrol, /product/pulsecolor.
+Ideas adopted into the ROADMAP (phase 11), no code or protocol taken.
+
 ## HeadsUp by Hybrid Constructs (reference only, not integrated)
 
 Read from the vendor's site/search snippets (the site itself was not reachable

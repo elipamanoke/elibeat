@@ -4,6 +4,8 @@
 // "SIMULATION" badge in that case.
 import type { ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, SeqStatus, Sequencer, Show, SourceKind, TrackData, TrackMeta } from "./types";
 import { signatureOf } from "./types";
+import type { ControllerProfile, ControllerSetup, ControllersStatus } from "./types";
+import PROFILES from "./profiles.json";
 
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -30,13 +32,15 @@ export const api = {
   libraryTrack: (signature: string) => invoke<TrackData | null>("library_track", { signature }),
   saveShow: (show: Show) => invoke<void>("save_show", { show }),
   saveSequencers: (sequencers: Sequencer[]) => invoke<void>("save_sequencers", { sequencers }),
+  saveControllers: (controllers: ControllerSetup[]) => invoke<void>("save_controllers", { controllers }),
+  controllerProfiles: () => invoke<ControllerProfile[]>("controller_profiles"),
 };
 
 // ------------------------------------------------------------------ mock ----
 
 const t0 = performance.now();
 const nowNs = () => Math.round((performance.now() - t0) * 1e6) + 1e9;
-const sim = { seqs: new Map<string, { running: boolean; anchor: number; pattern: number; queued: number | null }>(), bpm: 128, armed: new Set<string>(), log: [] as LogEntry[], seq: 0, taps: [] as number[], fired: 0, offsetBeats: 0 };
+const sim = { learn: null as null | { controller: string; control: string | null; at: number }, learned: null as ControllersStatus["learned"], seqs: new Map<string, { running: boolean; anchor: number; pattern: number; queued: number | null }>(), bpm: 128, armed: new Set<string>(), log: [] as LogEntry[], seq: 0, taps: [] as number[], fired: 0, offsetBeats: 0 };
 function mlog(level: LogEntry["level"], module: string, message: string) {
   sim.seq += 1;
   sim.log.push({ seq: sim.seq, t_ms: performance.now() - t0, level, module, message });
@@ -67,6 +71,16 @@ let mockConfig: EngineConfig = {
   generators: {},
   trigger_lookahead_ms: 60,
   show: { cues: [], phrase_triggers: [], track_triggers: [] },
+  controllers: [{
+    id: "apcmini", name: "APC mini mk2", enabled: true, profile: "apc_mini_mk2", in_port: "APC mini mk2", out_port: "", lcxl_template: 8, flip_grid: false, learned: {},
+    bindings: [
+      { control: "pad56", label: "Clip 1", color: "#3fe0ff", feedback: { type: "press" }, commands: [], press: [{ type: "osc", output: "resolume", address: "/composition/layers/1/clips/1/connect", args: [{ type: "int", value: 1 }] }], release: [], values: [] },
+      { control: "pad57", label: "Strobe", color: "#ff5ad9", feedback: { type: "beat" }, commands: [], press: [{ type: "dmx", output: "dmx", channel: 1, value: { type: "int", value: 255 }, release_ms: 60, release_value: 0 }], release: [], values: [] },
+      { control: "scene1", label: "Seq A", color: "#00ff00", feedback: { type: "seq_pattern", id: "seq1", pattern: 0 }, commands: [{ cmd: "seq_jump", id: "seq1", pattern: 0 }], press: [], release: [], values: [] },
+      { control: "track8", label: "TAP", color: "#ff0000", feedback: { type: "beat" }, commands: [{ cmd: "tap" }], press: [], release: [], values: [] },
+      { control: "fader1", label: "L1 opacity", color: "#3fe0ff", feedback: { type: "press" }, commands: [], press: [], release: [], values: [{ output: "resolume", target: { type: "osc", address: "/composition/layers/1/video/opacity" }, min: 0, max: 1 }] },
+    ],
+  }],
   sequencers: [{
     id: "seq1", name: "Strobe & Layers", enabled: true, steps_per_beat: 4, chain: "loop", auto_start: false,
     lanes: [
@@ -155,6 +169,7 @@ function mockStatus(): EngineStatus {
     players: mockPlayers(),
     show: { cues: mockConfig.show?.cues.length ?? 0, phrase_triggers: mockConfig.show?.phrase_triggers.length ?? 0, track_triggers: mockConfig.show?.track_triggers.length ?? 0, fired_total: 0, recent: [], library_tracks: 2, library_path: "library.json (simulation)" },
     sequencers: mockSeqStatus(),
+    controllers: mockControllers(),
   };
 }
 
@@ -193,6 +208,12 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
       mlog("info", "sequencer", `${list.length} sequencer(s) saved (simulation)`);
       return;
     }
+    case "controller_profiles":
+      return PROFILES;
+    case "save_controllers":
+      mockConfig = { ...mockConfig, controllers: structuredClone(args?.controllers as ControllerSetup[]) };
+      mlog("info", "controller", "controllers saved (simulation)");
+      return;
     case "save_show":
       mockConfig = { ...mockConfig, show: structuredClone(args?.show as Show) };
       mlog("info", "show", "show saved (simulation)");
@@ -200,6 +221,8 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
     case "command": {
       const c = args?.cmd as Command;
       if (c.cmd === "seq") mockSeqCommand(c.arg);
+      if (c.cmd === "controller_learn") { sim.learn = { ...c.arg, at: performance.now() }; sim.learned = null; }
+      if (c.cmd === "controller_cancel_learn") sim.learn = null;
       if (c.cmd === "arm_all") (c.arg ? mockConfig.outputs.forEach((o) => sim.armed.add(o.id)) : sim.armed.clear());
       if (c.cmd === "arm") (c.arg.armed ? sim.armed.add(c.arg.output) : sim.armed.delete(c.arg.output));
       if (c.cmd === "halve_tempo") sim.bpm /= 2;
@@ -249,4 +272,17 @@ export function mockSeqStatus(): SeqStatus[] {
     const len = q.patterns[i].length;
     return { id: q.id, running: true, position: { pattern: i, pass: Math.floor(r / len), step: r % len }, queued: null };
   });
+}
+
+function mockControllers(): ControllersStatus {
+  const list = mockConfig.controllers ?? [];
+  if (sim.learn && performance.now() - sim.learn.at > 1500) {
+    sim.learned = { controller: sim.learn.controller, control: sim.learn.control, input: { type: "note", channel: 8, note: 41 } };
+    sim.learn = null;
+  }
+  return {
+    controllers: list.map((c) => ({ id: c.id, input_connected: true, output_connected: true, error: null, learning: sim.learn?.controller === c.id ? sim.learn.control : undefined })),
+    recent: [],
+    learned: sim.learned,
+  };
 }

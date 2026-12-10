@@ -77,6 +77,8 @@ pub struct EngineStatus {
     pub show: ShowStatus,
     /// Step sequencers: running, chain position, queued jump.
     pub sequencers: Vec<sc_seq::SeqStatus>,
+    /// Hardware controllers: connection, learn, last touched controls.
+    pub controllers: crate::controllers::ControllersStatus,
 }
 
 /// What a player has loaded and where it is (BLT-style player window).
