@@ -169,8 +169,11 @@ fn a_pulse_cue_reaches_the_bars_as_art_net_on_the_beat() {
     // after the nearest beat. The first change is the cue taking over, which
     // happens when it is called, not on a beat. A frame goes out at 40 Hz,
     // so a step change can only leave with the first frame after the beat:
-    // up to 25 ms late. 50 ms leaves room for a slow CI machine and is still
-    // a tenth of a beat; a show off the grid would land anywhere in ±234 ms.
+    // up to 25 ms late. The median is checked, not every change: a CI macOS
+    // VM once delivered one change 100.8 ms late while the other four sat at
+    // 7 to 24 ms, a stall of the machine, not of the grid. A show off the
+    // grid moves every change, and with it the median (0.3 beat off: about
+    // -130 ms).
     let c = &st.clock;
     let after_beat: Vec<f64> = arrivals
         .windows(2)
@@ -188,10 +191,13 @@ fn a_pulse_cue_reaches_the_bars_as_art_net_on_the_beat() {
             .map(|v| format!("{v:.1}"))
             .collect::<Vec<_>>()
     );
-    assert!(!after_beat.is_empty());
+    assert!(after_beat.len() >= 3, "too few changes: {after_beat:?}");
+    let mut sorted = after_beat.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let median = sorted[sorted.len() / 2];
     assert!(
-        after_beat.iter().all(|&ms| (-2.0..=50.0).contains(&ms)),
-        "changes off the beat: {after_beat:?}"
+        (-2.0..=30.0).contains(&median),
+        "changes off the beat, median {median:.1} ms: {after_beat:?}"
     );
     e.shutdown();
 }
