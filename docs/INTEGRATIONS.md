@@ -1,0 +1,165 @@
+# Integrations – sources, verification and limits
+
+Rule followed throughout: **no invented interfaces.** Every address or packet
+field used by SYNC CORE is listed here with its source and verification state.
+
+| State | Meaning |
+|---|---|
+| **verified** | Byte layout checked against an independent implementation or the specification and covered by a test |
+| **documented** | Taken from vendor documentation; not tested against the real product in this project |
+| **documented – verify range** | Address documented; value range/semantics must be confirmed on the installed version |
+| **user-mapped** | No documented interface found; SYNC CORE sends generic signals the user assigns with the product's learn function |
+
+**Research note.** During development the vendor documentation sites
+(resolume.com, docs.madmapper.com, chamsys.co.uk, obsidiancontrol.com,
+djl-analysis.deepsymmetry.org) could not be fetched from the build
+environment (blocked by its network policy). Statements marked "documented"
+were taken from search-engine excerpts of those pages and from the public
+documentation of the referenced open-source projects. **Before a show, verify
+each address once against the installed version** (all four products have an
+OSC/MIDI monitor or learn function); SYNC CORE's `test_rule` command fires a
+single rule for exactly this purpose.
+
+---
+
+## Pioneer / AlphaTheta Pro DJ Link (input)
+
+* **What it is:** the UDP protocol CDJ/XDJ players and DJM mixers use among
+  themselves. It is not officially published by AlphaTheta; the de-facto
+  reference is the community reverse-engineering effort *DJ Link Ecosystem
+  Analysis* (Deep Symmetry, James Elliott) and the libraries built on it.
+* **Ports:** 50000 (announce/keep-alive), 50001 (beat), 50002 (status).
+* **Mode used by default: passive.** SYNC CORE only *listens* to broadcast beat
+  packets (type 0x28), which every player sends on every beat with track BPM,
+  pitch and beat-in-bar. Nothing is sent to the network.
+* **Announce mode (opt-in):** creating a virtual player to receive CDJ status
+  packets (play state, master flag, on-air) is implemented behind
+  `djlink.announce`, defaulting to off, because joining the network as a
+  device can interfere with real player numbering. Status packets also arrive
+  passively when another application (e.g. rekordbox) causes the players to
+  send them.
+* **Field verification:** the per-field table in `crates/sc-djlink/src/packets.rs`
+  marks each offset **V** (verified against the MIT-licensed `prodjlink-rs`
+  0.2 crate) or **U** (community documentation only). Only V fields drive
+  the clock (beat timing, BPM, pitch, beat-in-bar).
+* **Master selection:** status packets' master flag when available, otherwise
+  the player that has been sending beats continuously the longest; or a fixed
+  player chosen by the user.
+* **Timing:** a beat packet is sent at the beat; receive time − constant
+  network latency (default 1 ms) is the beat time. Loopback jitter measured:
+  ≤ 0.2 ms. Real-network jitter depends on the switch; it has **not** been
+  measured on real players in this project.
+* **Track metadata (dbserver, `crates/sc-djlink/src/dbserver.rs`):** with
+  announce mode on, SYNC CORE asks the player that holds the media
+  (`RemoteDBServer` port query on TCP 12523, then the reported port) for
+  title/artist/key/duration/tempo (metadata menu 0x2002), the beat grid
+  (0x2204), cue points (0x2104), the waveform preview (0x2004) and the
+  song-structure tag (analysis-tag request 0x2c04 for `PSSI` in the `.EXT`
+  file). The requesting device number must be 1–4: a free one is chosen, or a
+  number other than the target's is borrowed. Layouts follow the community
+  documentation (DJ Link Ecosystem Analysis) as remembered and cross-checked
+  against an in-repo mock server; **the analysis-tag argument layout could not
+  be checked against the reference during development** and is marked
+  unverified. If it fails, phrases come from the imported library.
+* **rekordbox export import (`crates/sc-rekordbox`):** reads `export.pdb` with
+  the MIT-licensed `rekordbox-pdb` crate (tested on its real fixture exports)
+  and parses the ANLZ files (`PQTZ` beat grid, `PCOB`/`PCO2` cues incl. colours
+  and comments, `PWAV` preview, `PSSI` phrases incl. the XOR-masking of newer
+  exports) with an own parser. Real ANLZ files were not available; tests use
+  synthetic files written by the in-repo builder. Device Library Plus
+  (`exportLibrary.db`, encrypted SQLite) is not supported.
+* **Licensing:** the GPL-licensed `prolink-proto`, `prolink-rekordbox`,
+  `rbox` and Beat Link (EPL) were used only as descriptions of facts (field
+  offsets); no code was copied.
+
+## ShowKontrol / TCNet (input)
+
+* **Official interface:** ShowKontrol (TC Supply) publishes DJ deck data over
+  **TCNet**, whose specification TC Supply publishes:
+  *TCNet Link Specification* – https://www.tc-supply.com/_files/ugd/b1c714_0b351a4099c14e738f0cd7fcea623265.pdf
+  (URL as referenced by the `tcnet` crate).
+* **Implementation:** the MIT/Apache-2.0 `tcnet` crate (0.1.2) joins the network
+  as a *slave* node (passive; it does not control decks). SYNC CORE reads
+  per-layer state: play state, BPM (×100), beat number, beat marker (position
+  in bar), sync-master and on-air flags, track id.
+* **Beat timing:** TCNet carries no explicit beat timestamp. SYNC CORE
+  reconstructs the beat line from the times at which the beat counter changes
+  (lower-envelope fit over 16 beats). In simulation with a 50 ms packet cadence
+  and 8 ms jitter: mean error 5.4 ms, max 10.6 ms. Not yet measured against a
+  real ShowKontrol installation.
+* **Not used:** ShowKontrol's own timecode outputs (LTC/MTC/Art-Net timecode)
+  are time, not tempo; MTC input is supported separately (display only).
+  An OSC output of ShowKontrol could not be confirmed in its documentation and
+  is therefore not relied upon.
+* **Build:** feature `tcnet` (adds tokio). The mapping logic is tested without it.
+
+## ChamSys MagicQ (output)
+
+* **Interface:** OSC over UDP (MagicQ only accepts UDP OSC). Enable in
+  *Setup → View Settings → Network* (OSC receive port).
+* **Addresses used** (documented, MagicQ manual "OSC"):
+  `/pb/{n}/go`, `/pb/{n}/flash` (1/0), `/pb/{n}` (fader level – verify range).
+* **Limitation (documented):** MagicQ PC without ChamSys hardware restricts
+  remote control of playbacks.
+* **Preset:** example rules (every 4 bars → PB1 GO, drop → PB2 GO, break →
+  PB3 GO) ship **disabled**.
+* **Tempo:** no documented OSC address for a BPM/tap value was found;
+  for tempo-locked chases use MIDI (beat note mapped in MagicQ) or MagicQ's
+  own audio input. → user-mapped.
+
+## Obsidian ONYX (output)
+
+* No publicly documented OSC address for beat/tempo was found.
+* **Preset (user-mapped):** MIDI notes on channel 1 – 60 beat, 61 downbeat,
+  62 drop, 63 break – assigned in ONYX with MIDI learn (e.g. to a BPM tap or
+  FX-group tap). On Windows route through loopMIDI.
+* Alternative: DMX beat channels (Art-Net/sACN) patched as a utility fixture.
+
+## Resolume Arena (output)
+
+* **Interface:** OSC input (*Preferences → OSC*, default input port 7000).
+* **Addresses** (Resolume manual, "OSC"; each parameter's address is shown in
+  Arena via *Shortcuts → Edit OSC*):
+  * `/composition/tempocontroller/tempo` – float, **normalised 0…1 over 20–500 BPM**
+    (documented – verify range; the preset sends `bpm_normalized {min 20, max 500}`)
+  * `/composition/tempocontroller/resync` – resync to beat 1 (documented – verify)
+  * `/composition/columns/{n}/connect`, `/composition/layers/{l}/clips/{c}/connect` – documented
+* **Preset:** tempo every beat + resync every bar enabled; drop → column 1
+  disabled.
+* **Alternative:** SYNC CORE MIDI clock → Arena "sync to MIDI clock".
+
+## MadMapper (output)
+
+* **Interface:** OSC input (default port 8000) and OSCQuery. Parameter
+  addresses are generated by MadMapper per project (copy them from the
+  parameter's context menu).
+* **Preset (user-mapped):** generic `/sync-core/beat`, `/sync-core/bar`,
+  `/sync-core/bpm`, `/sync-core/drop` – assign with OSC learn. The OSC state
+  stream (`/sync-core/phase` etc.) gives continuous ramps for modulation.
+
+## Generic protocols (verified by byte-layout tests)
+
+* **Art-Net 4 ArtDmx** – "Art-Net\0", OpCode 0x5000 LE, ProtVer 14,
+  sequence, physical, SubUni, Net, length BE (even, 2–512), data; port 6454.
+* **sACN / ANSI E1.31** – root layer (preamble 0x0010, "ASC-E1.17", vector 4,
+  CID), framing layer (vector 2, source name, priority, sync address,
+  sequence, options, universe), DMP layer (0x02, 0xa1, first address 0,
+  increment 1, count 513, start code 0); multicast 239.255.hi.lo:5568.
+* **MIDI 1.0** – channel voice messages, real-time clock/transport, SPP, MTC.
+* **OSC 1.0** – via `rosc`.
+
+## Third-party code and licences
+
+| Crate | Licence | Used for |
+|---|---|---|
+| cpal | Apache-2.0 | audio input |
+| realfft / rustfft | MIT/Apache-2.0 | FFT |
+| rtrb | MIT/Apache-2.0 | lock-free ring buffer |
+| rosc | MIT/Apache-2.0 | OSC encoding |
+| midir | MIT | MIDI I/O |
+| tcnet (optional) | MIT/Apache-2.0 | TCNet |
+| rekordbox-pdb | MIT | `export.pdb` parsing (test fixtures from the same crate) |
+| socket2, crossbeam, parking_lot, serde, clap, hound, tauri, react | MIT/Apache-2.0 | infrastructure |
+
+`prodjlink-rs` (MIT) was used as a reference for packet offsets only; no code
+was copied.

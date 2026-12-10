@@ -1,0 +1,38 @@
+[package]
+name = "sync-core-cli"
+description = "SYNC CORE command line: run the engine, analyse files, simulate and monitor Pro DJ Link, benchmarks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "sync-core"
+path = "src/main.rs"
+
+[features]
+default = ["device", "midi"]
+device = ["sc-engine/device", "sc-audio-io/device"]
+asio = ["sc-engine/asio"]
+jack = ["sc-engine/jack"]
+midi = ["sc-engine/midi", "sc-output/midi"]
+tcnet = ["sc-engine/tcnet"]
+
+[dependencies]
+sc-types = { workspace = true }
+sc-time = { workspace = true }
+sc-testgen = { workspace = true }
+sc-dsp = { workspace = true }
+sc-audio-io = { workspace = true }
+sc-djlink = { workspace = true }
+sc-output = { workspace = true }
+sc-events = { workspace = true }
+sc-adapters = { workspace = true }
+sc-engine = { workspace = true }
+sc-track = { workspace = true }
+sc-rekordbox = { workspace = true }
+clap = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+tracing-subscriber = { workspace = true }

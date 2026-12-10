@@ -27,6 +27,7 @@ impl Rng {
 
 /// Rhythm patterns. Each describes one bar of 4 beats in 16th-note steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Style {
     /// Kick on every beat, open hat on the off-beats, rumble bass.
     Techno,

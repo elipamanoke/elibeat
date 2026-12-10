@@ -1,0 +1,17 @@
+[package]
+name = "sc-show"
+description = "SYNC CORE show engine: track-bound cues, phrase and track triggers per DJ Link player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+sc-track = { workspace = true }
+sc-events = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+sc-output = { workspace = true }

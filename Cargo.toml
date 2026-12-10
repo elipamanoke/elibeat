@@ -5,16 +5,19 @@ members = [
     "crates/sc-time",
     "crates/sc-testgen",
     "crates/sc-dsp",
-#    "crates/sc-clock",
-#    "crates/sc-sync",
-#    "crates/sc-audio-io",
-#    "crates/sc-djlink",
-#    "crates/sc-showkontrol",
-#    "crates/sc-output",
-#    "crates/sc-events",
-#    "crates/sc-adapters",
-#    "crates/sc-engine",
-#    "apps/sync-core-cli",
+    "crates/sc-clock",
+    "crates/sc-sync",
+    "crates/sc-audio-io",
+    "crates/sc-track",
+    "crates/sc-rekordbox",
+    "crates/sc-show",
+    "crates/sc-djlink",
+    "crates/sc-showkontrol",
+    "crates/sc-output",
+    "crates/sc-events",
+    "crates/sc-adapters",
+    "crates/sc-engine",
+    "apps/sync-core-cli",
 ]
 # The Tauri desktop shell lives in apps/desktop/src-tauri and is its own
 # workspace member only when building the GUI (it needs WebKitGTK on Linux).
@@ -24,9 +27,7 @@ exclude = ["apps/desktop/src-tauri"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-rust-version = "1.85"
-authors = ["SYNC CORE contributors"]
-repository = "https://github.com/elipamanoke/elibeat"
+rust-version = "1.88"
 
 [workspace.dependencies]
 sc-types = { path = "crates/sc-types" }
@@ -35,10 +36,13 @@ sc-testgen = { path = "crates/sc-testgen" }
 sc-dsp = { path = "crates/sc-dsp" }
 sc-clock = { path = "crates/sc-clock" }
 sc-sync = { path = "crates/sc-sync" }
-sc-audio-io = { path = "crates/sc-audio-io" }
+sc-audio-io = { path = "crates/sc-audio-io", default-features = false }
+sc-track = { path = "crates/sc-track" }
+sc-rekordbox = { path = "crates/sc-rekordbox" }
+sc-show = { path = "crates/sc-show" }
 sc-djlink = { path = "crates/sc-djlink" }
 sc-showkontrol = { path = "crates/sc-showkontrol" }
-sc-output = { path = "crates/sc-output" }
+sc-output = { path = "crates/sc-output", default-features = false }
 sc-events = { path = "crates/sc-events" }
 sc-adapters = { path = "crates/sc-adapters" }
 sc-engine = { path = "crates/sc-engine", default-features = false }
@@ -49,7 +53,6 @@ rtrb = "0.4"
 rosc = "0.11"
 midir = "0.11"
 hound = "3.5"
-arc-swap = "1.7"
 crossbeam-channel = "0.5"
 parking_lot = "0.12"
 clap = { version = "4.5", features = ["derive"] }
@@ -59,9 +62,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
 thiserror = "2"
-socket2 = "0.6"
+socket2 = { version = "0.6", features = ["all"] }
 if-addrs = "0.13"
 tcnet = "0.1.2"
+rekordbox-pdb = "0.1"
 
 [profile.release]
 lto = "thin"

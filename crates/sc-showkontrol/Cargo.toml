@@ -1,0 +1,19 @@
+[package]
+name = "sc-showkontrol"
+description = "SYNC CORE ShowKontrol / TCNet input: maps TCNet layer state to clock observations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Live TCNet networking via the `tcnet` crate (MIT/Apache-2.0, pulls in tokio).
+tcnet = ["dep:tcnet", "dep:sc-time", "dep:crossbeam-channel"]
+
+[dependencies]
+sc-types = { workspace = true }
+sc-time = { workspace = true, optional = true }
+serde = { workspace = true }
+crossbeam-channel = { workspace = true, optional = true }
+tcnet = { workspace = true, optional = true }

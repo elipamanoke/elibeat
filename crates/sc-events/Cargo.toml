@@ -1,0 +1,15 @@
+[package]
+name = "sc-events"
+description = "SYNC CORE trigger engine: beat-grid and event rules, quantisation, lead/delay, dedupe, MIDI clock and state generators"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+sc-output = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

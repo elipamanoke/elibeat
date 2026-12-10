@@ -1,0 +1,26 @@
+[package]
+name = "sc-audio-io"
+description = "SYNC CORE audio input: cpal devices (ASIO/WASAPI/CoreAudio/ALSA/JACK), WAV files, lock-free transfer and sample-clock mapping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["device"]
+# Live audio devices through cpal (needs ALSA headers on Linux).
+device = ["dep:cpal"]
+# Steinberg ASIO on Windows (requires the ASIO SDK, see docs/INSTALL.md).
+asio = ["device", "cpal/asio"]
+jack = ["device", "cpal/jack"]
+
+[dependencies]
+sc-types = { workspace = true }
+sc-time = { workspace = true }
+sc-testgen = { workspace = true }
+rtrb = { workspace = true }
+hound = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+cpal = { workspace = true, optional = true }

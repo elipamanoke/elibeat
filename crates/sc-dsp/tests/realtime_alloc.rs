@@ -1,7 +1,7 @@
 //! Verifies the real-time contract: `Analyzer::process` performs no heap
 //! allocation in steady state (allocations could block in the audio path).
 use sc_dsp::{Analyzer, AnalyzerConfig};
-use sc_testgen::{Style, render, scenarios};
+use sc_testgen::{render, scenarios};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

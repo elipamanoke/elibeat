@@ -1,0 +1,12 @@
+[package]
+name = "sc-sync"
+description = "SYNC CORE source arbitration: priorities, health, failover and phase-continuous hand-over"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+sc-clock = { workspace = true }
+serde = { workspace = true }

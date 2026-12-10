@@ -1,0 +1,469 @@
+{
+  "schema": 1,
+  "audio": {
+    "mode": "test_signal",
+    "style": "techno",
+    "bpm": 128
+  },
+  "analyzer": {
+    "bpm_min": 90.0,
+    "bpm_max": 180.0,
+    "bpm_prior_center": 128.0,
+    "beats_per_bar": 4,
+    "tempo_window_s": 10.0,
+    "tempo_interval_s": 0.25,
+    "tempo_switch_ratio": 0.035,
+    "tempo_switch_hold": 6,
+    "pll_phase_gain": 0.25,
+    "pll_period_gain": 0.04,
+    "pll_window": 0.22,
+    "silence_db": -50.0,
+    "silence_hold_s": 0.5,
+    "break_min_bars": 1.0,
+    "latency_calibration_ms": 4.0,
+    "auto_downbeat": true
+  },
+  "audio_latency_ms": 0.0,
+  "sync": {
+    "mode": {
+      "mode": "priority"
+    },
+    "priority": [
+      "dj_link",
+      "show_kontrol",
+      "audio",
+      "midi_clock",
+      "mtc",
+      "manual"
+    ],
+    "sources": {
+      "audio": {
+        "enabled": true,
+        "timeout_ms": 2500.0,
+        "min_confidence": 0.35,
+        "offset_ms": 0.0,
+        "require_playing": false
+      },
+      "dj_link": {
+        "enabled": true,
+        "timeout_ms": 1200.0,
+        "min_confidence": 0.3,
+        "offset_ms": 0.0,
+        "require_playing": true
+      },
+      "show_kontrol": {
+        "enabled": true,
+        "timeout_ms": 1200.0,
+        "min_confidence": 0.3,
+        "offset_ms": 0.0,
+        "require_playing": true
+      },
+      "midi_clock": {
+        "enabled": true,
+        "timeout_ms": 500.0,
+        "min_confidence": 0.3,
+        "offset_ms": 0.0,
+        "require_playing": true
+      },
+      "mtc": {
+        "enabled": true,
+        "timeout_ms": 1500.0,
+        "min_confidence": 0.3,
+        "offset_ms": 0.0,
+        "require_playing": true
+      },
+      "manual": {
+        "enabled": true,
+        "timeout_ms": 1500.0,
+        "min_confidence": 0.3,
+        "offset_ms": 0.0,
+        "require_playing": true
+      }
+    },
+    "switch_dwell_ms": 1000.0,
+    "clock": {
+      "max_slew": 0.04,
+      "correction_beats": 2.0,
+      "snap_threshold_beats": 0.3,
+      "tempo_jump_ratio": 0.08,
+      "tempo_slew_bpm_per_s": 8.0,
+      "freewheel_after_ms": 1500.0,
+      "confidence_half_life_ms": 8000.0,
+      "beats_per_bar": 4
+    }
+  },
+  "djlink": {
+    "enabled": true,
+    "bind": "0.0.0.0",
+    "accept_subnet": null,
+    "port_announce": 50000,
+    "port_beat": 50001,
+    "port_status": 50002,
+    "master": {
+      "mode": "auto"
+    },
+    "latency_ms": 1.0,
+    "announce": false,
+    "announce_device_number": 7,
+    "announce_name": "SYNC CORE",
+    "announce_ip": null
+  },
+  "showkontrol": {
+    "enabled": false,
+    "latency_ms": 2.0,
+    "prefer_master_layer": false,
+    "fixed_layer": null
+  },
+  "midi_in": {
+    "enabled": false,
+    "port": "",
+    "latency_ms": 0.0,
+    "beats_per_bar": 4
+  },
+  "outputs": [
+    {
+      "id": "resolume",
+      "name": "Resolume Arena",
+      "enabled": true,
+      "latency_ms": 0.0,
+      "zero_on_disarm": true,
+      "kind": {
+        "type": "osc",
+        "host": "127.0.0.1",
+        "port": 7000
+      }
+    },
+    {
+      "id": "magicq",
+      "name": "MagicQ",
+      "enabled": true,
+      "latency_ms": 0.0,
+      "zero_on_disarm": true,
+      "kind": {
+        "type": "osc",
+        "host": "127.0.0.1",
+        "port": 8000
+      }
+    },
+    {
+      "id": "madmapper",
+      "name": "MadMapper",
+      "enabled": true,
+      "latency_ms": 0.0,
+      "zero_on_disarm": true,
+      "kind": {
+        "type": "osc",
+        "host": "127.0.0.1",
+        "port": 8000
+      }
+    },
+    {
+      "id": "artnet",
+      "name": "Art-Net U0",
+      "enabled": true,
+      "latency_ms": 0,
+      "zero_on_disarm": true,
+      "kind": {
+        "type": "art_net",
+        "host": "2.255.255.255",
+        "universe": 0
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "res_tempo",
+      "name": "Tempo \u2192 Resolume BPM",
+      "enabled": true,
+      "condition": {
+        "type": "every_n_beats",
+        "n": 1,
+        "offset": 0
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "resolume",
+          "address": "/composition/tempocontroller/tempo",
+          "args": [
+            {
+              "type": "bpm_normalized",
+              "value": {
+                "min": 20.0,
+                "max": 500.0
+              }
+            }
+          ]
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "res_resync",
+      "name": "Resync on every bar",
+      "enabled": true,
+      "condition": {
+        "type": "downbeat"
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "resolume",
+          "address": "/composition/tempocontroller/resync",
+          "args": [
+            {
+              "type": "int",
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "res_drop_col",
+      "name": "Drop \u2192 connect column 1",
+      "enabled": false,
+      "condition": {
+        "type": "drop"
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "resolume",
+          "address": "/composition/columns/1/connect",
+          "args": [
+            {
+              "type": "int",
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "bar"
+      },
+      "grace_ms": 100.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "mq_pb1_go_bar",
+      "name": "Every 4 bars \u2192 PB1 GO",
+      "enabled": false,
+      "condition": {
+        "type": "every_n_bars",
+        "n": 4,
+        "offset": 0
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "magicq",
+          "address": "/pb/1/go",
+          "args": []
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "mq_drop_pb2",
+      "name": "Drop \u2192 PB2 GO",
+      "enabled": false,
+      "condition": {
+        "type": "drop"
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "magicq",
+          "address": "/pb/2/go",
+          "args": []
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "beat"
+      },
+      "grace_ms": 80.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "mq_break_pb3",
+      "name": "Break \u2192 PB3 GO",
+      "enabled": false,
+      "condition": {
+        "type": "break"
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "magicq",
+          "address": "/pb/3/go",
+          "args": []
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "mm_beat",
+      "name": "Beat pulse",
+      "enabled": true,
+      "condition": {
+        "type": "every_n_beats",
+        "n": 1,
+        "offset": 0
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "madmapper",
+          "address": "/sync-core/beat",
+          "args": [
+            {
+              "type": "float",
+              "value": 1.0
+            }
+          ]
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "mm_bar",
+      "name": "Bar pulse",
+      "enabled": true,
+      "condition": {
+        "type": "downbeat"
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "madmapper",
+          "address": "/sync-core/bar",
+          "args": [
+            {
+              "type": "float",
+              "value": 1.0
+            }
+          ]
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "mm_bpm",
+      "name": "BPM",
+      "enabled": true,
+      "condition": {
+        "type": "downbeat"
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "madmapper",
+          "address": "/sync-core/bpm",
+          "args": [
+            {
+              "type": "bpm"
+            }
+          ]
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    },
+    {
+      "id": "mm_drop",
+      "name": "Drop",
+      "enabled": false,
+      "condition": {
+        "type": "drop"
+      },
+      "actions": [
+        {
+          "type": "osc",
+          "output": "madmapper",
+          "address": "/sync-core/drop",
+          "args": [
+            {
+              "type": "float",
+              "value": 1.0
+            }
+          ]
+        }
+      ],
+      "priority": 0,
+      "exclusive_group": null,
+      "quantize": {
+        "type": "off"
+      },
+      "grace_ms": 0.0,
+      "offset_ms": 0.0,
+      "cooldown_ms": 0.0
+    }
+  ],
+  "generators": {
+    "midi_clock_output": null,
+    "midi_clock_transport": true,
+    "osc_state_output": "madmapper",
+    "osc_state_prefix": "/sync-core",
+    "osc_state_rate_hz": 30,
+    "dmx_beat_output": "artnet",
+    "dmx_beat_channel": 1
+  },
+  "trigger_lookahead_ms": 60.0,
+  "core_period_us": 1000
+}

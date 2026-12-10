@@ -1,0 +1,15 @@
+[package]
+name = "sc-adapters"
+description = "SYNC CORE target presets: Resolume Arena, MadMapper, Obsidian ONYX, ChamSys MagicQ"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-output = { workspace = true }
+sc-events = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
