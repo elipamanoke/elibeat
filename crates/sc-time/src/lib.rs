@@ -6,6 +6,8 @@
 //! epoch everywhere lets audio sample clocks, network packets and the output
 //! scheduler be compared directly.
 
+pub mod probe;
+
 use sc_types::MonoNs;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};

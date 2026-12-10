@@ -141,6 +141,8 @@ enum Cmd {
     },
     /// Benchmarks: analysis speed and output scheduling accuracy.
     Bench,
+    /// How precisely this machine wakes threads (check a show machine).
+    TimingProbe,
 }
 
 fn main() -> Result<()> {
@@ -186,6 +188,10 @@ fn main() -> Result<()> {
         } => db_query(ip, track, slot, device, json),
         Cmd::DjlinkMonitor { duration } => djlink_monitor(duration),
         Cmd::Bench => bench(),
+        Cmd::TimingProbe => {
+            sc_time::probe::report();
+            Ok(())
+        }
     }
 }
 

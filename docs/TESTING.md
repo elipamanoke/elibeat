@@ -102,8 +102,7 @@ for metadata, grid, cues, waveform and phrases.
 ### Other operating systems (GitHub Actions machines)
 
 CI runs every test on Ubuntu, Windows and macOS and first prints the wake-up
-precision of the machine (`cargo run --release -p sc-time --example timing_probe`;
-run it on a show machine before trusting it).
+precision of the machine (`sync-core timing-probe`; run it on a show machine before trusting it).
 
 | | Linux (Ubuntu VM) | Windows (Server VM) | macOS (arm64 VM, 3 vCPU) |
 |---|---|---|---|
@@ -123,10 +122,15 @@ informational step that may fail; every other test must pass there.
 
 **Checking a real Mac:**
 
+With the downloaded CLI (no Rust needed):
+
 ```bash
-cargo run --release -p sc-time --example timing_probe   # expect "precise" max < 0.5 ms
-cargo test --workspace -- --test-threads=1               # all tests, including timing
+./sync-core timing-probe   # verdict line: expect "OK"
+./sync-core bench          # OSC scheduling accuracy over loopback
 ```
+
+From a checkout: `cargo test --workspace -- --test-threads=1` runs all tests,
+including the timing tests.
 
 ### Not yet measured
 
