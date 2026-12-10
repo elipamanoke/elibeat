@@ -1,7 +1,7 @@
 // Mirrors the JSON produced by sc-engine (serde). Keep in sync with
 // crates/sc-types, crates/sc-engine/src/status.rs and docs/INTERFACES.md.
 
-export type SourceKind = "audio" | "dj_link" | "show_kontrol" | "midi_clock" | "mtc" | "manual";
+export type SourceKind = "audio" | "dj_link" | "show_kontrol" | "midi_clock" | "mtc" | "ableton_link" | "manual";
 export type SyncStatus = "idle" | "acquiring" | "locked" | "freewheel" | "stopped";
 
 export const SOURCE_LABEL: Record<SourceKind, string> = {
@@ -10,6 +10,7 @@ export const SOURCE_LABEL: Record<SourceKind, string> = {
   show_kontrol: "ShowKontrol (TCNet)",
   midi_clock: "MIDI Clock",
   mtc: "MIDI Timecode",
+  ableton_link: "Ableton Link",
   manual: "Manual / Tap",
 };
 
@@ -162,7 +163,12 @@ export interface EngineStatus {
   show: ShowStatus;
   sequencers?: SeqStatus[];
   controllers?: ControllersStatus;
+  link?: LinkView;
 }
+
+// ---- Ableton Link ----
+export interface LinkSettings { enabled: boolean; quantum: number; lead: boolean; start_stop_sync: boolean; lead_offset_ms: number }
+export interface LinkView { available: boolean; enabled: boolean; peers: number; tempo: number; phase: number; playing: boolean; leading: boolean; corrections: number }
 
 // ---- hardware controllers (sc-control) ----
 export type MidiIn = { type: "note"; channel: number | null; note: number } | { type: "cc"; channel: number | null; cc: number };
@@ -347,6 +353,7 @@ export interface EngineConfig {
   show?: Show;
   sequencers?: Sequencer[];
   controllers?: ControllerSetup[];
+  link?: LinkSettings;
   library_path?: string | null;
   metadata?: { enabled: boolean; query_port: number };
   [k: string]: unknown;

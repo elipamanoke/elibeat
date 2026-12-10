@@ -78,6 +78,8 @@ pub enum Command {
     SeqToggle(String),
     /// Arm all outputs if none is armed, otherwise disarm all.
     ToggleArmAll,
+    /// Ableton Link settings (enable/disable live, no engine restart).
+    SetLink(crate::link::LinkSettings),
     /// Replace the hardware controller mappings.
     SetControllers(Vec<sc_control::ControllerSetup>),
     /// Report the next message of a controller (and store it for `control`).
@@ -428,6 +430,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Change the Ableton Link settings live.
+    pub fn set_link(&mut self, s: crate::link::LinkSettings) -> anyhow::Result<()> {
+        s.validate().map_err(|e| anyhow::anyhow!(e))?;
+        self.cfg.link = s.clone();
+        self.command(Command::SetLink(s));
+        Ok(())
+    }
+
     /// Search the library (title/artist substring) – for the show editor.
     pub fn library_search(&self, q: &str, limit: usize) -> Vec<sc_track::TrackMeta> {
         let q = q.to_lowercase();
@@ -561,6 +571,8 @@ fn core_loop(ctx: CoreCtx) {
     );
     let mut seq_fired: Vec<sc_seq::SeqFired> = Vec::new();
     let mut ctl = crate::controllers::ControllerHub::new(cfg.controllers.clone());
+    let mut link = crate::link::LinkHub::new(cfg.link.clone());
+    let mut link_obs: Vec<SourceObservation> = Vec::new();
     let mut ctl_fb = sc_control::FeedbackState::default();
     let mut ctl_fb_at: MonoNs = 0;
     let mut ctl_learned = Vec::new();
@@ -630,6 +642,14 @@ fn core_loop(ctx: CoreCtx) {
                         }
                     };
                     seqs.command(&c, &snap, now);
+                }
+                Ok(Command::SetLink(s)) => {
+                    log.info(
+                        "link",
+                        format!("Ableton Link {}", if s.enabled { "Enabled" } else { "Disabled" }),
+                    );
+                    link.set(s.clone());
+                    cfg.link = s;
                 }
                 Ok(Command::SetControllers(list)) => {
                     if let Err(e) = sc_control::validate_all(&list) {
@@ -836,6 +856,12 @@ fn core_loop(ctx: CoreCtx) {
         }
         let snap = sync.snapshot(now);
         *shared.snapshot.lock() = snap;
+
+        // ---------- Ableton Link (lead with this snapshot, observe for the next tick) ----------
+        link.tick(now, &snap, &mut link_obs);
+        for o in link_obs.drain(..) {
+            sync.observe(o, now);
+        }
 
         // ---------- triggers & generators ----------
         triggers.tick(&snap, &musical, now, &mut sched);
@@ -1048,6 +1074,7 @@ fn core_loop(ctx: CoreCtx) {
                 },
                 sequencers: seqs.status(&snap, now),
                 controllers: ctl.status(),
+                link: link.view(),
             };
             *shared.status.lock() = Some(st);
         }
@@ -1238,6 +1265,7 @@ fn handle_command(
         | Command::SeqToggle(_)
         | Command::ToggleArmAll
         | Command::SetControllers(_)
+        | Command::SetLink(_)
         | Command::ControllerLearn { .. }
         | Command::ControllerCancelLearn
         | Command::ControllerIdentify { .. } => {}

@@ -148,6 +148,20 @@ Facts taken from the vendor documents the user supplied (not from memory):
 | Launchpad X | *Launchpad X Programmer's Reference Manual* (Novation) | use the second port ("LPX MIDI"); programmer mode `F0 00 20 29 02 0C 0E 01 F7` (back: `…0E 00 F7`); grid notes 11–88 (row 1 bottom), side CC 19…89, top CC 91–98, logo 99; RGB SysEx `F0 00 20 29 02 0C 03 03 <index> <r> <g> <b> F7` (0–127) |
 | Launch Control XL | *Launch Control XL Programmer's Reference Guide* (Novation) | LED SysEx `F0 00 20 29 02 11 78 <template> <index> <value> F7`; value = 16·green + red + 12; LED indices 0–23 knobs, 24–31/32–39 buttons, 40–47 side/navigation; templates 0–7 user, 8–15 factory. The factory template's note/CC numbers are **not** in the document → learn |
 
+## Ableton Link (input + output)
+
+* **Implementation:** official Link SDK (Ableton AG, dual licence GPL-2.0-or-later /
+  proprietary) through the `rusty_link` crate 0.4.9, which builds the SDK's C
+  wrapper `abl_link` with CMake. SYNC CORE uses it under the GPL; therefore the
+  whole project is GPL-3.0-or-later. Build needs CMake, a C++ compiler and
+  libclang (bindgen); GitHub's macOS/Windows/Ubuntu runners have them.
+* **Guidelines** (`Ableton Link Guidelines.pdf` in the SDK): the name is always
+  "Ableton Link" (two words, capital A and L), its state is "Enabled"/"Disabled";
+  no badge or logo is used in the app.
+* **Test plan** (`TEST-PLAN.md` in the SDK): TEMPO-2/-5 (enabling never changes an
+  existing session / own tempo) are met by "manual tempo never leads"; TEMPO-4
+  (20…999 BPM) by power-of-two folding. The rest needs LinkHut on a real network.
+
 ## Pulse by Hybrid Constructs (reference only, not integrated)
 
 Read from the vendor pages via web search (the site itself is blocked from the

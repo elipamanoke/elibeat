@@ -113,7 +113,7 @@ not have to run alongside it.
 | Track matching across re-exports | signature artist + title + duration (±1 s) | ✅ | not rekordbox IDs, which change per export |
 | Outputs: MIDI, OSC, DMX (Art-Net/sACN) | shared trigger actions | ✅ | templates: track_title, track_artist, track_beat, player_number, player_bpm, phrase_kind, cue_name |
 | Expressions / scripting (Clojure in BLT) | – | ❌ | templated arguments and filters instead; no user code in the real-time path |
-| Ableton Link | – | ❌ | all mature implementations are GPL; needs a licence decision |
+| Ableton Link | Ableton Link source + leader | ✅ / 🟡 | section L |
 | Carabiner / MIDI clock out / tempo to lighting | existing generators | ✅ | MIDI clock, OSC tempo, DMX beat channels (section E/F) |
 | Firing ahead of the beat (lookahead per cue) | – | ❌ | show events fire when the beat packet arrives (+ output latency compensation) |
 | Player control (sync, master, fader start) | – | ❌ | deliberately not implemented |
@@ -149,6 +149,20 @@ programmer documents (see INTEGRATIONS → "MIDI controllers").
 | Encoders (APC40 tempo/cue relative) | ✅ | accumulated into 0…1 |
 | Pages / banks, shift layer, MIDI thru to other software | ❌ | |
 | Real-hardware test | ❌ | waiting for the devices |
+
+## L – Ableton Link (`sc-engine/src/link.rs`, Sources tab)
+
+Official Ableton Link SDK via `rusty_link` 0.4.9 (abl_link C wrapper). Because
+of it SYNC CORE is licensed GPL-3.0-or-later (README → License).
+
+| Feature | Status | Notes |
+|---|---|---|
+| Enable/disable live, peer count, session tempo and phase | ✅ | wording per the SDK's integration guidelines ("Ableton Link", "Enabled"/"Disabled") |
+| **Lead**: session tempo + bar phase follow the master clock while it is locked to DJ Link / ShowKontrol / audio / MIDI clock / MTC | ✅ | tested against the real SDK (tempo exact, phase < 2 ms); phase re-aligned only above 1.5 ms error, at most every 250 ms; manual tempo never leads, so joining never overrides an existing session (test plan TEMPO-2/-5) |
+| **Source**: session with peers → `ableton_link` observations in the arbitration | 🟡 | tempo folded by powers of two into 40…300 BPM (TEMPO-4); two-peer test needs IP multicast, which the build sandbox does not have → verified only on CI / real machine |
+| Start Stop Sync | 🟡 | leader sets "playing"; follower reports it; not tested with a peer |
+| Lead offset (ms) | ✅ | shifts the session's beats against the master clock |
+| Link test plan with LinkHut / Ableton Live | ❌ | to do on a real network |
 
 ## H – User interface
 

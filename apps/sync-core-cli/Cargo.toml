@@ -11,12 +11,13 @@ name = "sync-core"
 path = "src/main.rs"
 
 [features]
-default = ["device", "midi"]
+default = ["device", "midi", "link"]
 device = ["sc-engine/device", "sc-audio-io/device"]
 asio = ["sc-engine/asio"]
 jack = ["sc-engine/jack"]
 midi = ["sc-engine/midi", "sc-output/midi"]
 tcnet = ["sc-engine/tcnet"]
+link = ["sc-engine/link"]
 
 [dependencies]
 sc-types = { workspace = true }

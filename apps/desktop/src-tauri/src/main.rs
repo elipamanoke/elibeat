@@ -161,6 +161,16 @@ fn save_controllers(st: State<AppState>, controllers: Vec<sc_control::Controller
     Ok(())
 }
 
+/// Ableton Link settings: applied live (no engine restart) and persisted.
+#[tauri::command]
+fn set_link(st: State<AppState>, link: sc_engine::link::LinkSettings) -> R<()> {
+    let mut g = st.engine.lock();
+    let e = g.as_mut().ok_or("engine not running")?;
+    e.set_link(link).map_err(err)?;
+    e.config().save(&st.config_path).map_err(err)?;
+    Ok(())
+}
+
 /// Built-in controller profiles (layout, documented messages, LED addressing).
 #[tauri::command]
 fn controller_profiles() -> Vec<sc_control::profiles::Profile> {
@@ -239,6 +249,7 @@ fn main() {
             save_show,
             save_sequencers,
             save_controllers,
+            set_link,
             controller_profiles
         ])
         .run(tauri::generate_context!())

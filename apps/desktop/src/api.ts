@@ -4,7 +4,7 @@
 // "SIMULATION" badge in that case.
 import type { ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, SeqStatus, Sequencer, Show, SourceKind, TrackData, TrackMeta } from "./types";
 import { signatureOf } from "./types";
-import type { ControllerProfile, ControllerSetup, ControllersStatus } from "./types";
+import type { ControllerProfile, ControllerSetup, ControllersStatus, LinkSettings } from "./types";
 import PROFILES from "./profiles.json";
 
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -33,6 +33,7 @@ export const api = {
   saveShow: (show: Show) => invoke<void>("save_show", { show }),
   saveSequencers: (sequencers: Sequencer[]) => invoke<void>("save_sequencers", { sequencers }),
   saveControllers: (controllers: ControllerSetup[]) => invoke<void>("save_controllers", { controllers }),
+  setLink: (link: LinkSettings) => invoke<void>("set_link", { link }),
   controllerProfiles: () => invoke<ControllerProfile[]>("controller_profiles"),
 };
 
@@ -53,8 +54,8 @@ let mockConfig: EngineConfig = {
   audio_latency_ms: 0,
   sync: {
     mode: { mode: "priority" },
-    priority: ["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "manual"],
-    sources: Object.fromEntries((["audio", "dj_link", "show_kontrol", "midi_clock", "mtc", "manual"] as SourceKind[]).map((k) => [k, { enabled: true, timeout_ms: 1500, min_confidence: 0.3, offset_ms: 0, require_playing: true }])),
+    priority: ["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "ableton_link", "manual"],
+    sources: Object.fromEntries((["audio", "dj_link", "show_kontrol", "midi_clock", "mtc", "ableton_link", "manual"] as SourceKind[]).map((k) => [k, { enabled: true, timeout_ms: 1500, min_confidence: 0.3, offset_ms: 0, require_playing: true }])),
     switch_dwell_ms: 1000,
   },
   djlink: { enabled: true, latency_ms: 1, accept_subnet: null, announce: false },
@@ -71,6 +72,7 @@ let mockConfig: EngineConfig = {
   generators: {},
   trigger_lookahead_ms: 60,
   show: { cues: [], phrase_triggers: [], track_triggers: [] },
+  link: { enabled: false, quantum: 4, lead: true, start_stop_sync: false, lead_offset_ms: 0 },
   controllers: [{
     id: "apcmini", name: "APC mini mk2", enabled: true, profile: "apc_mini_mk2", in_port: "APC mini mk2", out_port: "", lcxl_template: 8, flip_grid: false, learned: {},
     bindings: [
@@ -154,7 +156,7 @@ function mockStatus(): EngineStatus {
   const spectrum = Array.from({ length: 64 }, (_, i) => -20 - i * 0.7 + (i < 8 ? 18 * env : 0) + Math.random() * 6);
   return {
     schema: 1, clock: s, active_source: "audio",
-    sources: (["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "manual"] as SourceKind[]).map((k) => ({ source: k, enabled: true, healthy: k === "audio" || k === "manual", age_ms: k === "audio" ? 120 : null, bpm: k === "audio" ? sim.bpm : null, confidence: k === "audio" ? 0.92 : 0, active: k === "audio" })),
+    sources: (["dj_link", "show_kontrol", "audio", "midi_clock", "mtc", "ableton_link", "manual"] as SourceKind[]).map((k) => ({ source: k, enabled: true, healthy: k === "audio" || k === "manual", age_ms: k === "audio" ? 120 : null, bpm: k === "audio" ? sim.bpm : null, confidence: k === "audio" ? 0.92 : 0, active: k === "audio" })),
     audio: {
       running: true, source: "test signal Techno 128 BPM (simulated)", sample_rate: 44100, error: null, bpm: sim.bpm, tempo_confidence: 0.9, locked: true, manual_tempo: false, section: "groove", rms_db: -14, downbeat_confidence: 0.85, grid_confidence: 0.9,
       spectrum_db: spectrum, band_odf: [env, env * 0.5, Math.random() * 0.4, Math.random() * 0.3], waveform: wave, onsets: [], last_beat_ns: null, last_beat_in_bar: null, load_pct: 0.5, backlog_ms: 1.2, dropped_samples: 0, driver_errors: 0, clock_drift_ppm: 3.1, detection_delay_ms: 112, reconnects: 0,
@@ -170,6 +172,7 @@ function mockStatus(): EngineStatus {
     show: { cues: mockConfig.show?.cues.length ?? 0, phrase_triggers: mockConfig.show?.phrase_triggers.length ?? 0, track_triggers: mockConfig.show?.track_triggers.length ?? 0, fired_total: 0, recent: [], library_tracks: 2, library_path: "library.json (simulation)" },
     sequencers: mockSeqStatus(),
     controllers: mockControllers(),
+    link: { available: true, enabled: !!mockConfig.link?.enabled, peers: mockConfig.link?.enabled ? 2 : 0, tempo: sim.bpm, phase: ((performance.now() / (60000 / sim.bpm)) % (mockConfig.link?.quantum ?? 4)), playing: true, leading: !!mockConfig.link?.lead, corrections: 0 },
   };
 }
 
@@ -210,6 +213,10 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
     }
     case "controller_profiles":
       return PROFILES;
+    case "set_link":
+      mockConfig = { ...mockConfig, link: structuredClone(args?.link as LinkSettings) };
+      mlog("info", "link", `Ableton Link ${mockConfig.link?.enabled ? "Enabled" : "Disabled"} (simulation)`);
+      return;
     case "save_controllers":
       mockConfig = { ...mockConfig, controllers: structuredClone(args?.controllers as ControllerSetup[]) };
       mlog("info", "controller", "controllers saved (simulation)");

@@ -30,17 +30,20 @@ pub enum SourceKind {
     MidiClock,
     /// Incoming MIDI timecode.
     Mtc,
+    /// An Ableton Link session on the local network (e.g. Ableton Live).
+    AbletonLink,
     /// Manual tempo (typed BPM / tap tempo) – always available as last resort.
     Manual,
 }
 
 impl SourceKind {
-    pub const ALL: [SourceKind; 6] = [
+    pub const ALL: [SourceKind; 7] = [
         SourceKind::DjLink,
         SourceKind::ShowKontrol,
         SourceKind::Audio,
         SourceKind::MidiClock,
         SourceKind::Mtc,
+        SourceKind::AbletonLink,
         SourceKind::Manual,
     ];
 
@@ -51,6 +54,7 @@ impl SourceKind {
             SourceKind::ShowKontrol => "ShowKontrol (TCNet)",
             SourceKind::MidiClock => "MIDI Clock",
             SourceKind::Mtc => "MIDI Timecode",
+            SourceKind::AbletonLink => "Ableton Link",
             SourceKind::Manual => "Manual / Tap",
         }
     }

@@ -3,7 +3,7 @@ name = "sync-core-desktop"
 description = "SYNC CORE desktop application (Tauri 2)"
 version = "0.1.0"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-or-later"
 rust-version = "1.92"
 
 # Separate workspace: the GUI needs system WebView libraries (WebKitGTK on

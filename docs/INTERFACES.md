@@ -234,3 +234,18 @@ and recent show firings.
   `save_controllers`, `controller_profiles`.
 - Status `controllers`: per controller `input_connected`, `output_connected`, `error`,
   `learning`; `recent` control events; `learned` (last learned input).
+
+## 10. Ableton Link (`EngineConfig.link`)
+
+```json
+{ "enabled": false, "quantum": 4, "lead": true, "start_stop_sync": false, "lead_offset_ms": 0 }
+```
+
+- `quantum`: whole number 1…16 (beats per bar for phase alignment).
+- `lead`: push master tempo/bar phase while the master is locked to a non-manual, non-Link source.
+- Source kind `ableton_link` takes part in arbitration (default rank above `manual`);
+  older configs get it inserted automatically.
+- Command `SetLink(settings)` / Tauri `set_link {link}`: applied live, persisted.
+- Status `link`: `available` (built with the `link` feature), `enabled`, `peers`, `tempo`,
+  `phase` (0…quantum), `playing`, `leading`, `corrections`.
+

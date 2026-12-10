@@ -79,6 +79,8 @@ pub struct EngineStatus {
     pub sequencers: Vec<sc_seq::SeqStatus>,
     /// Hardware controllers: connection, learn, last touched controls.
     pub controllers: crate::controllers::ControllersStatus,
+    /// Ableton Link session view.
+    pub link: crate::link::LinkView,
 }
 
 /// What a player has loaded and where it is (BLT-style player window).

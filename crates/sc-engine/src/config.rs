@@ -128,6 +128,9 @@ pub struct EngineConfig {
     /// Hardware MIDI controllers and their mappings.
     #[serde(default)]
     pub controllers: Vec<sc_control::ControllerSetup>,
+    /// Ableton Link (source and/or leader).
+    #[serde(default)]
+    pub link: crate::link::LinkSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -171,6 +174,7 @@ impl Default for EngineConfig {
             show: sc_show::Show::default(),
             sequencers: Vec::new(),
             controllers: Vec::new(),
+            link: crate::link::LinkSettings::default(),
         }
     }
 }
@@ -224,6 +228,7 @@ impl EngineConfig {
             }
         }
         sc_control::validate_all(&self.controllers).map_err(|e| anyhow::anyhow!(e))?;
+        self.link.validate().map_err(|e| anyhow::anyhow!(e))?;
         for c in &self.controllers {
             for o in c.outputs() {
                 if !ids.contains(&o.as_str()) {

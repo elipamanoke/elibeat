@@ -90,7 +90,7 @@ From the analysis in INTEGRATIONS → "Pulse". Own implementation, nothing copie
    followers take tempo + beat phase + downbeat from a leader instance.
 5. **grandMA3 output preset** (OSC; addresses only from the MA3 manual).
 6. **Per-output latency in beats/frames** shown next to ms (video chains).
-7. **Ableton Link output** — blocked by the open licence decision (GPL).
+7. **Ableton Link** — ✅ built (STATUS L) after the decision for GPL-3.0-or-later.
 
 ## Risks
 
