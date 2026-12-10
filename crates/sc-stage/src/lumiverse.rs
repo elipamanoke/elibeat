@@ -38,6 +38,11 @@ use crate::stage::{Element, ElementKind};
 #[derive(Debug, Clone, PartialEq)]
 pub struct LumiverseFixture {
     pub name: String,
+    /// Arena's `uniqueId` for this slice. Generated from the plan's base when
+    /// left empty; set it to reproduce an existing file exactly.
+    pub unique_id: Option<u64>,
+    /// UUID of the fixture *instance*, as opposed to the definition.
+    pub instance_uuid: Option<String>,
     /// UUID of the fixture definition in Resolume's library.
     pub fixture_uuid: String,
     /// 1-based first channel, counted across the Lumiverse.
@@ -63,6 +68,16 @@ pub struct LumiversePlan {
     /// Base for the `uniqueId`s, which Arena writes as millisecond timestamps.
     /// Fixed here so a generated file is reproducible.
     pub base_id: u64,
+    /// Appended to the DMX output device's name when the preset already has a
+    /// device called `Lumiverse`. Set by [`Self::inject`].
+    pub device_suffix: Option<String>,
+    /// `uniqueId` of the screen itself; derived from `base_id` when empty.
+    pub unique_id: Option<u64>,
+    /// `idHash` of the DMX output device. Arena writes a runtime value here
+    /// (consecutive for displays, timestamp-like for virtual outputs), so it
+    /// is not derivable from the name; left empty, one is derived from
+    /// `base_id`.
+    pub id_hash: Option<u64>,
 }
 
 impl Default for LumiversePlan {
@@ -77,6 +92,9 @@ impl Default for LumiversePlan {
             target_ip: "TT_DISABLED".into(),
             fixtures: Vec::new(),
             base_id: 1_800_000_000_000,
+            device_suffix: None,
+            unique_id: None,
+            id_hash: None,
         }
     }
 }
@@ -125,11 +143,23 @@ pub enum InjectError {
     },
     #[error("not an Advanced Output preset: no </screens> found")]
     NoScreens,
+    #[error(
+        "the preset has no Lumiverse named '{0}'; create it in Arena first (Output, Advanced, add DMX Lumiverse) and export again"
+    )]
+    NoSuchLumiverse(String),
     #[error("the preset already has a Lumiverse named '{0}'; rename the plan or remove that one")]
     Duplicate(String),
 }
 
 impl LumiversePlan {
+    /// Name of the DMX output device. Arena calls the first one `Lumiverse`.
+    pub fn device_id(&self) -> String {
+        match &self.device_suffix {
+            Some(sfx) => format!("Lumiverse{sfx}"),
+            None => "Lumiverse".to_string(),
+        }
+    }
+
     /// Lay fixtures out in one row, with consecutive DMX channels.
     ///
     /// Every fixture gets the same definition and pixel block; that is the
@@ -154,6 +184,8 @@ impl LumiversePlan {
                     first_channel + i as u32 * step,
                     first_channel + (i as u32 + 1) * step - 1
                 ),
+                unique_id: None,
+                instance_uuid: None,
                 fixture_uuid: uuid.clone(),
                 start_channel: first_channel + i as u32 * step,
                 rect: Rect {
@@ -197,6 +229,8 @@ impl LumiversePlan {
                 };
                 Some(LumiverseFixture {
                     name: e.label.clone(),
+                    unique_id: None,
+                    instance_uuid: None,
                     fixture_uuid: uuid.clone(),
                     // Channels are counted across the Lumiverse, so a fixture
                     // in universe n sits 512*n channels in.
@@ -239,42 +273,97 @@ impl LumiversePlan {
         }
     }
 
-    /// Insert into an existing preset, leaving everything else byte for byte.
+    /// Add this plan's fixtures to a Lumiverse that **Arena itself created**,
+    /// leaving everything else in the file byte for byte.
+    ///
+    /// This is the safe path. Creating a Lumiverse from scratch means
+    /// inventing its DMX output device's `idHash`, a runtime value of Arena's
+    /// that cannot be derived from the name (displays get consecutive ones,
+    /// virtual outputs timestamp-like ones). Adding slices to an existing one
+    /// invents nothing but slice ids, which are checked here.
+    pub fn add_to_lumiverse(
+        &self,
+        preset_xml: &str,
+        lumiverse_name: &str,
+    ) -> Result<String, InjectError> {
+        self.check_pixel_blocks(preset_xml)?;
+
+        // Find the named Lumiverse and the end of its slice list.
+        let needle = format!("<DmxScreen name=\"{}\"", xml_escape(lumiverse_name));
+        let screen_at = preset_xml
+            .find(&needle)
+            .ok_or_else(|| InjectError::NoSuchLumiverse(lumiverse_name.to_string()))?;
+        let screen_end = preset_xml[screen_at..]
+            .find("</DmxScreen>")
+            .map(|i| screen_at + i)
+            .ok_or_else(|| InjectError::NoSuchLumiverse(lumiverse_name.to_string()))?;
+        let layers_end = preset_xml[screen_at..screen_end]
+            .rfind("</layers>")
+            .map(|i| screen_at + i)
+            .ok_or_else(|| InjectError::NoSuchLumiverse(lumiverse_name.to_string()))?;
+        let line_start = preset_xml[..layers_end]
+            .rfind('\n')
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let indent: String = preset_xml[line_start..layers_end]
+            .chars()
+            .take_while(|c| *c == '\t' || *c == ' ')
+            .collect();
+
+        // Ids continue after the file's own, so they stay in Arena's range and
+        // cannot collide with anything already in it.
+        let next_id = max_unique_id(preset_xml) + 1;
+        let mut body = String::new();
+        for (n, f) in self.fixtures.iter().enumerate() {
+            let id = f.unique_id.unwrap_or(next_id + n as u64);
+            body.push_str(&self.fixture_xml(&format!("{indent}\t"), id, n, f));
+        }
+
+        let mut out = String::with_capacity(preset_xml.len() + body.len());
+        out.push_str(&preset_xml[..line_start]);
+        out.push_str(&body);
+        out.push_str(&preset_xml[line_start..]);
+        Ok(out)
+    }
+
+    /// Insert a whole new Lumiverse, leaving everything else byte for byte.
+    ///
+    /// Prefer [`Self::add_to_lumiverse`]: this one has to invent the output
+    /// device's `idHash`, which Arena assigns at runtime.
     pub fn inject(&self, preset_xml: &str) -> Result<String, InjectError> {
         if preset_xml.contains(&format!("value=\"{}\"/>", xml_escape(&self.name)))
             && preset_xml.contains("<DmxScreen")
         {
             return Err(InjectError::Duplicate(self.name.clone()));
         }
-        // A fixture already in this preset tells us what its definition looks
-        // like. Writing a different pixel block for the same UUID is what made
-        // Arena 7.29 crash in its render thread, so it is refused here.
-        if let Ok(existing) = crate::AdvancedOutput::parse(preset_xml) {
-            for d in &existing.dmx_screens {
-                for s in &d.slices {
-                    let (Some(uuid), Some(px)) = (s.fixture_uuid.as_deref(), s.pixels.as_ref())
-                    else {
-                        continue;
-                    };
-                    for f in &self.fixtures {
-                        if f.fixture_uuid == uuid
-                            && (f.pixels.width != px.width
-                                || f.pixels.height != px.height
-                                || f.pixels.color_format != px.color_format)
-                        {
-                            return Err(InjectError::PixelBlockMismatch {
-                                uuid: uuid.to_string(),
-                                have_w: px.width,
-                                have_h: px.height,
-                                have_format: px.color_format.clone(),
-                                want_w: f.pixels.width,
-                                want_h: f.pixels.height,
-                                want_format: f.pixels.color_format.clone(),
-                            });
-                        }
-                    }
-                }
-            }
+        self.check_pixel_blocks(preset_xml)?;
+
+        // Arena identifies a Lumiverse by its LumiverseId and its DMX output
+        // device by deviceId. Two screens claiming the same identity is what a
+        // preset must never contain, so a plan dropped into a file that
+        // already has Lumiverses takes the next free id and its own device id.
+        let mut plan = self.clone();
+        let existing: Vec<(i32, String)> = crate::AdvancedOutput::parse(preset_xml)
+            .map(|ao| {
+                ao.dmx_screens
+                    .iter()
+                    .map(|d| {
+                        (
+                            d.lumiverse_id.unwrap_or(0),
+                            d.output
+                                .as_ref()
+                                .map(|o| o.device_id.clone())
+                                .unwrap_or_default(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if existing.iter().any(|(id, _)| *id == plan.lumiverse_id) {
+            plan.lumiverse_id = existing.iter().map(|(id, _)| *id).max().unwrap_or(0) + 1;
+        }
+        if existing.iter().any(|(_, dev)| dev == &plan.device_id()) {
+            plan.device_suffix = Some(format!(" {}", plan.lumiverse_id + 1));
         }
 
         let at = preset_xml
@@ -290,9 +379,42 @@ impl LumiversePlan {
             .collect();
         let mut out = String::with_capacity(preset_xml.len() + 4096);
         out.push_str(&preset_xml[..line_start]);
-        out.push_str(&self.to_xml(&format!("{indent}\t")));
+        out.push_str(&plan.to_xml(&format!("{indent}\t")));
         out.push_str(&preset_xml[line_start..]);
         Ok(out)
+    }
+
+    /// A fixture already in the preset tells us what its definition looks
+    /// like. Writing a different pixel block for the same UUID is refused.
+    fn check_pixel_blocks(&self, preset_xml: &str) -> Result<(), InjectError> {
+        let Ok(existing) = crate::AdvancedOutput::parse(preset_xml) else {
+            return Ok(());
+        };
+        for d in &existing.dmx_screens {
+            for s in &d.slices {
+                let (Some(uuid), Some(px)) = (s.fixture_uuid.as_deref(), s.pixels.as_ref()) else {
+                    continue;
+                };
+                for f in &self.fixtures {
+                    if f.fixture_uuid == uuid
+                        && (f.pixels.width != px.width
+                            || f.pixels.height != px.height
+                            || f.pixels.color_format != px.color_format)
+                    {
+                        return Err(InjectError::PixelBlockMismatch {
+                            uuid: uuid.to_string(),
+                            have_w: px.width,
+                            have_h: px.height,
+                            have_format: px.color_format.clone(),
+                            want_w: f.pixels.width,
+                            want_h: f.pixels.height,
+                            want_format: f.pixels.color_format.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The `DmxScreen` block on its own, indented with `indent`.
@@ -302,7 +424,7 @@ impl LumiversePlan {
         s.push_str(&format!(
             "{i}<DmxScreen name=\"{}\" uniqueId=\"{}\" LumiverseId=\"{}\">\n",
             xml_escape(&self.name),
-            self.base_id,
+            self.unique_id.unwrap_or(self.base_id),
             self.lumiverse_id
         ));
         s.push_str(&format!("{i}\t<Params name=\"Params\">\n"));
@@ -326,15 +448,17 @@ impl LumiversePlan {
 
         s.push_str(&format!("{i}\t<layers>\n"));
         for (n, f) in self.fixtures.iter().enumerate() {
-            let id = self.base_id + 1 + n as u64;
+            let id = f.unique_id.unwrap_or(self.base_id + 1 + n as u64);
             s.push_str(&self.fixture_xml(&format!("{i}\t\t"), id, n, f));
         }
         s.push_str(&format!("{i}\t</layers>\n"));
 
         s.push_str(&format!("{i}\t<OutputDevice>\n"));
         s.push_str(&format!(
-            "{i}\t\t<OutputDeviceDmx name=\"Lumiverse\" deviceId=\"Lumiverse\" idHash=\"{}\">\n",
-            self.base_id.wrapping_mul(2_654_435_761)
+            "{i}\t\t<OutputDeviceDmx name=\"{dev}\" deviceId=\"{dev}\" idHash=\"{}\">\n",
+            self.id_hash
+                .unwrap_or_else(|| self.base_id.wrapping_mul(2_654_435_761)),
+            dev = xml_escape(&self.device_id())
         ));
         s.push_str(&format!("{i}\t\t\t<Params name=\"Params\">\n"));
         s.push_str(&range(
@@ -438,7 +562,9 @@ impl LumiversePlan {
         ));
         s.push_str(&format!(
             "{i}\t\t<Fixture name=\"Fixture\" uuid=\"{}\" fixtureName=\"\">\n",
-            instance_uuid(self.base_id, n)
+            f.instance_uuid
+                .clone()
+                .unwrap_or_else(|| instance_uuid(self.base_id, n))
         ));
         s.push_str(&format!("{i}\t\t\t<Params name=\"Params\">\n"));
         s.push_str(&format!(
@@ -557,8 +683,12 @@ fn trim_f64(v: f64) -> String {
     }
 }
 
-/// A stable 32-hex-character instance id, so the same plan always produces the
-/// same file.
+/// A stable instance id, so the same plan always produces the same file.
+///
+/// It must be a **valid RFC 4122 version 4 UUID**: Arena writes those, and an
+/// id that only looks like 32 hex characters is not the same thing. The
+/// version and variant nibbles are therefore forced, as a random generator
+/// would.
 fn instance_uuid(base: u64, n: usize) -> String {
     let mut a = base ^ 0x9e37_79b9_7f4a_7c15;
     let mut b = (n as u64).wrapping_add(0x1234_5678_9abc_def0);
@@ -566,7 +696,34 @@ fn instance_uuid(base: u64, n: usize) -> String {
         a = a.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         b = b.wrapping_mul(1_442_695_040_888_963_407).wrapping_add(a);
     }
+    // Version 4 in the 13th hex digit, variant 10xx in the 17th.
+    a = (a & 0xffff_ffff_ffff_0fff) | 0x0000_0000_0000_4000;
+    b = (b & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000;
     format!("{a:016x}{b:016x}")
+}
+
+/// True for a well-formed version 4 UUID in Arena's 32-hex-digit spelling.
+pub fn is_uuid_v4(s: &str) -> bool {
+    s.len() == 32
+        && s.bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        && s.as_bytes()[12] == b'4'
+        && matches!(s.as_bytes()[16], b'8' | b'9' | b'a' | b'b')
+}
+
+/// Highest `uniqueId` in the file, so generated ones continue after it.
+fn max_unique_id(xml: &str) -> u64 {
+    let mut max = 0;
+    let mut rest = xml;
+    while let Some(i) = rest.find("uniqueId=\"") {
+        rest = &rest[i + 10..];
+        let end = rest.find('"').unwrap_or(0);
+        if let Ok(v) = rest[..end].parse::<u64>() {
+            max = max.max(v);
+        }
+        rest = &rest[end..];
+    }
+    max
 }
 
 fn xml_escape(s: &str) -> String {

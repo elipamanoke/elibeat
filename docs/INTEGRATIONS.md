@@ -185,9 +185,31 @@ single rule for exactly this purpose.
   and died in its render thread (`pthread_mutex_lock` on a null pointer) while
   importing. A test now compares the generated element tree against one Arena
   wrote itself, and a contradicting pixel block is refused when the preset
-  shows what the definition looks like. **Verification state: the corrected
-  output has not been loaded into Arena yet** – import it on a spare machine,
-  never on the show machine, and check the addresses before a show.
+  shows what the definition looks like.
+* **Two further findings, from a second crash with the same stack.** First, the
+  generated fixture instance ids were 32 hex digits but **not** valid RFC 4122
+  version 4 UUIDs, which every id Arena writes is; a parser that rejects one
+  yields a null instance, and that matches the crash. They are now generated
+  with the version and variant nibbles forced, and checked. Second, an
+  `OutputDeviceDmx` carries an `idHash` that Arena assigns at **runtime**: ten
+  observed values match no common hash (FNV-1a, FNV-1, djb2, sdbm, CRC64) of
+  the device id, and the three display outputs carry *consecutive* values. It
+  cannot be derived, so it must not be invented.
+* **Therefore the supported path is `add_to_lumiverse`:** create the Lumiverse
+  and its DMX output once in Arena (Output, Advanced, add a DMX Lumiverse),
+  export, and SYNC CORE adds only `DmxSlice` blocks to it. Then nothing is
+  invented but each slice's `uniqueId`, which continues after the highest id
+  already in the file, and its instance uuid. `inject`, which writes a whole
+  new Lumiverse, is kept for the case where Arena turns out to accept an
+  invented device identity, and is documented as unconfirmed.
+* **What is proven without Arena:** fed the ids of a hand-made Lumiverse, the
+  generator reproduces that block **byte for byte**; an independent XML parser
+  confirms the written file is well formed and that the only added elements are
+  the new slices; a generated slice matches an Arena-written one in all 82
+  nodes and all attribute *names*, differing only in id, name, start channel,
+  canvas position and instance uuid. **Verification state: no generated file has
+  been loaded into Arena successfully yet** – import on a spare machine, never
+  on the show machine, and check the addresses before a show.
 * **Nothing else is written back.** Apart from that one added block, SYNC CORE
   only reads these files.
 

@@ -2,13 +2,20 @@
 //!
 //! ```text
 //! cargo run -p sc-stage --example add_lumiverse -- \
-//!     kosmos.xml kosmos_licht.xml <fixture-uuid> <count> [pixels] [first-channel] [y]
+//!     kosmos.xml kosmos_licht.xml <fixture-uuid> <count> [pixels] [first-channel] [y] [lumiverse]
 //! ```
 //!
 //! The fixture UUID must be one that exists in the Fixture Editor library of
 //! the machine that will load the file; read it out of an export with
 //! `dump_stage` or straight from the XML. Everything else in the preset is
 //! left exactly as Arena wrote it.
+//!
+//! Pass the name of an existing Lumiverse as the last argument and the
+//! fixtures are added to it. That is the safe way round: Arena owns the DMX
+//! output device and its `idHash`, which is a runtime value, so a Lumiverse
+//! created from scratch has to invent one. Without that argument the preset
+//! gets a whole new Lumiverse, which only works where Arena accepts an
+//! invented device identity.
 
 use sc_stage::lumiverse::{LumiversePlan, StripLayout};
 use sc_stage::model::PixelBlock;
@@ -17,7 +24,8 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 4 {
         eprintln!(
-            "usage: add_lumiverse <in.xml> <out.xml> <fixture-uuid> <count> [pixels=1] [first-channel=1] [y=0]"
+            "usage: add_lumiverse <in.xml> <out.xml> <fixture-uuid> <count> [pixels=1] \
+             [first-channel=1] [y=0] [existing-lumiverse-name]"
         );
         std::process::exit(2);
     }
@@ -70,7 +78,12 @@ fn main() {
         },
         first,
     );
-    match plan.inject(&xml) {
+    let target = a.get(7).cloned();
+    let result = match target.as_deref() {
+        Some(name) => plan.add_to_lumiverse(&xml, name),
+        None => plan.inject(&xml),
+    };
+    match result {
         Ok(new) => {
             if let Err(e) = std::fs::write(output, &new) {
                 eprintln!("{output}: {e}");
