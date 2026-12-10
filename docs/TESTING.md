@@ -115,9 +115,18 @@ Windows needed a fix to get there: without `timeBeginPeriod(1)` waits follow
 the 15.6 ms system tick (OSC p95 was 5.6 ms, beat intervals 10 ms off).
 On the macOS VM a thread that never sleeps still loses the CPU for up to
 10 ms – the hypervisor, not the process, decides that – so the six timing
-tests fail there while all other tests pass. **macOS timing is therefore
-unverified until it is measured on a real Mac** (Apple Silicon Macs normally
-wake within ~0.1 ms). In CI these six tests run on macOS in an
+tests fail there while all other tests pass. A real Mac does not have that problem (measured with `sync-core timing-probe`,
+Apple Silicon, 12 cores, macOS, 2026-12-10):
+
+| | default thread | after `set_timing_thread` |
+|---|---|---|
+| OS sleep 10 ms / 200 ms, overshoot max | 2.6 ms / 5.0 ms | 2.5 ms / 3.4 ms |
+| `sleep_until_precise`, worst of 1–200 ms | 9.9 ms (one outlier at 10 ms) | **0.37 ms** |
+| Spinning thread, longest time without CPU | 0.06 ms | 0.11 ms |
+
+Plain sleeps on macOS overshoot by roughly a quarter of their length (timer
+coalescing), which is why `sleep_until_precise` sleeps in halving steps and
+timing threads run at QoS user-interactive. In CI these six tests run on macOS in an
 informational step that may fail; every other test must pass there.
 
 **Checking a real Mac:**

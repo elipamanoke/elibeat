@@ -122,7 +122,7 @@ not have to run alongside it.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Desktop app (Tauri 2, React 19), dark live UI | ✅ | built and run under Linux/X11 with the real engine; Windows/macOS installers built by GitHub Actions (`release.yml`), unsigned, not yet run on a real Windows/Mac show machine. Output timing verified on Windows (CI VM, p95 79 µs); **macOS timing unverified** – the GitHub macOS VM cannot run threads on time (see TESTING.md) |
+| Desktop app (Tauri 2, React 19), dark live UI | ✅ | built and run under Linux/X11 with the real engine; Windows/macOS installers built by GitHub Actions (`release.yml`), unsigned, not yet run on a real Windows/Mac show machine. Output timing verified on Windows (CI VM, p95 79 µs); macOS wake-up precision verified on a real Apple Silicon Mac (worst 0.37 ms, `timing-probe`); the GitHub macOS VM cannot run threads on time, so its timing tests are informational (see TESTING.md) |
 | Big BPM, bar.beat.16th, beat lights, phase bars | ✅ | |
 | Waveform, spectrum, band onset meters | ✅ | |
 | Devices, sources, DJ Link players, outputs (arming), triggers, settings, log, metrics | ✅ | |
