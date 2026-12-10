@@ -66,6 +66,8 @@ pub struct ControllerHub {
     effects: Vec<Effect>,
     events: Vec<ControlEvent>,
     leds: Vec<(String, Vec<u8>)>,
+    /// What each controller with a screen shows (Launch Control 3 / XL 3).
+    screens: HashMap<String, sc_control::display::Screen>,
 }
 
 impl ControllerHub {
@@ -84,6 +86,7 @@ impl ControllerHub {
             effects: Vec::new(),
             events: Vec::new(),
             leds: Vec::new(),
+            screens: HashMap::new(),
         }
     }
 
@@ -119,6 +122,7 @@ impl ControllerHub {
     }
 
     fn close(&mut self, id: &str, log: &LogBuffer) {
+        self.screens.remove(id);
         if let Some(io) = self.io.remove(id) {
             if let (Some(out), Some(s)) = (&io.out, self.setups.iter().find(|s| s.id == id)) {
                 let mut off = Vec::new();
@@ -237,6 +241,29 @@ impl ControllerHub {
             self.engine.leds(fb, now, force, &mut self.leds);
             for (id, m) in self.leds.drain(..) {
                 if let Some(out) = self.io.get(&id).and_then(|i| i.out.as_ref()) {
+                    let _ = out.send(m);
+                }
+            }
+            // The screen: tempo, source, bar.beat and sync state, only what
+            // changed (a reconnected device gets everything again).
+            let lines = sc_control::display::clock_lines(snap);
+            for st in self.setups.iter().filter(|s| s.enabled) {
+                let Some(dev) = sc_control::display::device(&st.profile) else {
+                    continue;
+                };
+                let Some(io) = self.io.get(&st.id) else {
+                    continue;
+                };
+                let Some(out) = io.out.as_ref() else {
+                    continue;
+                };
+                let screen = self.screens.entry(st.id.clone()).or_default();
+                if io.fresh {
+                    screen.reset();
+                }
+                let mut msgs = Vec::new();
+                screen.update(dev, &lines, &mut msgs);
+                for m in msgs {
                     let _ = out.send(m);
                 }
             }

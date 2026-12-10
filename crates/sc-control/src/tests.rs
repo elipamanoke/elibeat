@@ -580,3 +580,59 @@ fn launch_control_3_family_follows_the_documents() {
             && profiles::by_id("launch_control_3").is_some()
     );
 }
+
+/// Screen messages as both programmer's guides print them (LC3 v1.1 and
+/// LCXL3 v1.0, p.13–14), and only changes sent after the first frame.
+#[test]
+fn the_screen_shows_the_clock_and_sends_only_changes() {
+    use crate::display::{self, Screen};
+    assert_eq!(display::device("launch_control_3"), Some(0x16));
+    assert_eq!(display::device("launch_control_xl3"), Some(0x15));
+    assert_eq!(display::device("apc40_mk2"), None);
+    // Configure: F0 00 20 29 02 <dev> 04 <target> <config> F7, stationary
+    // display 35h, arrangement 2 with both auto bits (60h) set.
+    assert_eq!(
+        display::configure(0x16, 0x35, display::CONFIG_THREE_LINES),
+        vec![0xf0, 0, 0x20, 0x29, 2, 0x16, 4, 0x35, 0x62, 0xf7]
+    );
+    // Text: F0 00 20 29 02 <dev> 06 <target> <field> <text> F7, ASCII only.
+    assert_eq!(
+        display::set_text(0x16, 0x35, 1, "A·b"),
+        vec![
+            0xf0, 0, 0x20, 0x29, 2, 0x16, 6, 0x35, 1, b'A', b' ', b'b', 0xf7
+        ]
+    );
+
+    let mut s = sc_types::ClockSnapshot::idle(0);
+    s.bpm = 128.0;
+    s.active_source = Some(sc_types::SourceKind::DjLink);
+    s.status = sc_types::SyncStatus::Locked;
+    s.bar_number = 11;
+    s.beat_in_bar = 2;
+    let lines = display::clock_lines(&s);
+    assert_eq!(
+        lines,
+        ["SYNC CORE", "128.0 BPM DJ Link", "12.3 locked"].map(String::from)
+    );
+
+    let mut screen = Screen::default();
+    let mut out = Vec::new();
+    screen.update(0x16, &lines, &mut out);
+    assert_eq!(out.len(), 1 + 3 + 1, "configure, three lines, bring up");
+    assert_eq!(out[0][6], 4);
+    assert_eq!(
+        out[4],
+        vec![0xf0, 0, 0x20, 0x29, 2, 0x16, 4, 0x35, 0x7f, 0xf7]
+    );
+    out.clear();
+    screen.update(0x16, &lines, &mut out);
+    assert!(out.is_empty(), "nothing changed, nothing sent");
+    s.beat_in_bar = 3;
+    screen.update(0x16, &display::clock_lines(&s), &mut out);
+    assert_eq!(out.len(), 2, "one line and bring up");
+    assert_eq!(out[0][8], 2, "the third field");
+    screen.reset();
+    out.clear();
+    screen.update(0x16, &display::clock_lines(&s), &mut out);
+    assert_eq!(out.len(), 5, "after a reconnect everything again");
+}

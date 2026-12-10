@@ -20,6 +20,7 @@
 //! The engine here is pure (no MIDI I/O): `sc-engine` feeds it incoming
 //! bytes and sends the produced LED messages and effects.
 
+pub mod display;
 pub mod led;
 pub mod palette;
 pub mod profiles;
