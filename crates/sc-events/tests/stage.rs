@@ -327,3 +327,32 @@ fn frames_are_computed_and_due_one_output_latency_ahead() {
         "beat 4 is on: the frame is the one for 50 ms after the beat"
     );
 }
+
+/// A clock stopped and started again by a tapped or typed tempo begins at
+/// beat 0 (`MasterClock::start`). The energy must follow the music after
+/// that, not freeze until the old position comes round again.
+#[test]
+fn energy_follows_the_music_after_the_clock_restarts_at_beat_zero() {
+    let mut e = EnergyFollower::default();
+    for i in 0..=600 {
+        e.on_event(
+            &MusicalEvent::Onset {
+                kind: OnsetKind::Kick,
+                strength: 1.0,
+            },
+            i as f64,
+        );
+        e.update(i as f64);
+    }
+    assert!(e.value() > 0.95);
+    // Restart at beat 0 into a break without kicks.
+    e.on_event(&MusicalEvent::BreakStart, 0.0);
+    let mut v = 0.0;
+    for i in 0..32 {
+        v = e.update(i as f64);
+    }
+    assert!(
+        (v - 0.3).abs() < 0.02,
+        "a kickless break after the restart settles at 0.3: {v}"
+    );
+}

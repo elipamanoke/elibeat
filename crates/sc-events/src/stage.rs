@@ -75,8 +75,26 @@ impl EnergyFollower {
             MusicalEvent::Onset {
                 kind: OnsetKind::Kick,
                 ..
-            } => self.kicks.push_back(beats),
+            } => {
+                self.follow(beats);
+                self.kicks.push_back(beats);
+            }
             _ => {}
+        }
+    }
+
+    /// The clock went back (a restart at beat 0 after a stop, a downbeat
+    /// moved): move the counted kicks with it, so they keep their distance to
+    /// now and leave the window when they should.
+    fn follow(&mut self, beats: f64) {
+        if let Some(l) = self.last
+            && beats < l
+        {
+            let back = l - beats;
+            for k in &mut self.kicks {
+                *k -= back;
+            }
+            self.last = Some(beats);
         }
     }
 
@@ -100,6 +118,7 @@ impl EnergyFollower {
 
     /// Move the value to `beats` and return it.
     pub fn update(&mut self, beats: f64) -> f32 {
+        self.follow(beats);
         let target = self.target(beats);
         let dt = match self.last {
             Some(l) if beats > l => beats - l,
