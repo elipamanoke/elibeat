@@ -139,7 +139,7 @@ programmer documents (see INTEGRATIONS → "MIDI controllers").
 
 | Feature | Status | Notes |
 |---|---|---|
-| Profiles: APC mini mk2, APC40 mkII, Launchpad X, Launch Control XL, generic | ✅ / 🟡 | layouts and note/CC numbers from the vendor PDFs; APC40 clip-grid orientation is not documented (option *flip clip grid* + IDENTIFY); Launch Control XL factory template numbers are not in its document → every control is learned |
+| Profiles: APC mini mk2, APC40 mkII, Launchpad X, Launch Control XL, Launch Control XL 3, Launch Control 3, generic | ✅ / 🟡 | Launch Control XL 3 in DAW mode with RGB LEDs; Launch Control 3 inputs only (Mode 8), its LED protocol document is missing; layouts and note/CC numbers from the vendor PDFs; APC40 clip-grid orientation is not documented (option *flip clip grid* + IDENTIFY); Launch Control XL factory template numbers are not in its document → every control is learned |
 | MIDI learn, monitor, identify (light one control white for 1 s) | ✅ | learned inputs are stored per controller in the config |
 | One control → several programs | ✅ | per binding: SYNC CORE commands + press/release actions to any outputs (OSC, MIDI, DMX) + value targets for faders/knobs/encoders |
 | SYNC CORE commands | ✅ | tap, beat/downbeat now, ÷2/×2, nudge, arm/disarm/toggle, clock stop/resume, fire rule, sequencer start/stop/toggle/jump/stop-all |

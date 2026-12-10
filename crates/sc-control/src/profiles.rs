@@ -73,6 +73,10 @@ pub enum Led {
     LcxlIndex {
         index: u8,
     },
+    /// Launch Control XL 3 (DAW mode): control index for the RGB colour SysEx.
+    Lcxl3Rgb {
+        index: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -692,8 +696,191 @@ pub fn all() -> Vec<Profile> {
         apc_mini_mk2(),
         launchpad_x(),
         launch_control_xl(),
+        launch_control_xl3(),
+        launch_control_3(),
         generic(),
     ]
+}
+
+/// Novation Launch Control XL 3 in DAW mode.
+/// Source: "Launch Control XL 3 programmer's reference guide" v1.0 (Novation):
+/// p.8 DAW mode on/off, p.9 control → CC map (encoders/faders channel 16,
+/// buttons channel 1, Shift channel 7), p.12 RGB colour SysEx.
+pub fn launch_control_xl3() -> Profile {
+    use ControlKind::*;
+    const ENC: u8 = 15; // MIDI channel 16
+    const BTN: u8 = 0; // MIDI channel 1
+    let mut v = Vec::new();
+    let x0 = 2.2;
+    for (row, base) in [13u8, 21, 29].into_iter().enumerate() {
+        for i in 0..8u8 {
+            let n = base + i;
+            v.push(c(
+                format!("enc{n}"),
+                format!("Enc {}.{}", row + 1, i + 1),
+                Knob,
+                x0 + i as f32,
+                row as f32,
+                1.0,
+                1.0,
+                cc(ENC, n),
+                Led::Lcxl3Rgb { index: n },
+            ));
+        }
+    }
+    for i in 0..8u8 {
+        let n = 5 + i;
+        v.push(c(
+            format!("fader{}", i + 1),
+            format!("Fader {}", i + 1),
+            Fader,
+            x0 + i as f32,
+            3.0,
+            1.0,
+            3.6,
+            cc(ENC, n),
+            Led::None,
+        ));
+    }
+    for (row, base, y) in [(1, 37u8, 6.8f32), (2, 45, 7.8)] {
+        for i in 0..8u8 {
+            let n = base + i;
+            v.push(c(
+                format!("btn{n}"),
+                format!("Btn {}.{}", row, i + 1),
+                Button,
+                x0 + i as f32,
+                y,
+                1.0,
+                0.9,
+                cc(BTN, n),
+                Led::Lcxl3Rgb { index: n },
+            ));
+        }
+    }
+    let side: [(&str, &str, f32, f32, f32, u8); 10] = [
+        ("page_up", "Page ▲", 0.0, 0.9, 0.9, 106),
+        ("page_down", "Page ▼", 0.95, 0.9, 0.9, 107),
+        ("track_left", "Track ◀", 0.0, 1.9, 0.9, 103),
+        ("track_right", "Track ▶", 0.95, 1.9, 0.9, 102),
+        ("record", "Record", 0.0, 2.9, 1.85, 118),
+        ("play", "Play", 0.0, 3.8, 1.85, 116),
+        ("solo_arm", "Solo/Arm", 0.0, 6.8, 1.1, 65),
+        ("function", "Function", 1.15, 6.8, 0.75, 104),
+        ("mute_select", "Mute/Select", 0.0, 7.8, 1.1, 66),
+        ("shift", "Shift", 0.0, 4.9, 0.9, 63),
+    ];
+    for (id, label, x, y, w, n) in side {
+        // Shift reports as feature control CC 63 on channel 7 and has no colour message.
+        let (input, led) = if id == "shift" {
+            (cc(6, n), Led::None)
+        } else {
+            (cc(BTN, n), Led::Lcxl3Rgb { index: n })
+        };
+        v.push(c(id.into(), label.into(), Button, x, y, w, 0.9, input, led));
+    }
+    // "Mode" has no CC in DAW mode (n/a in the document): it selects the device mode itself.
+    v.push(c(
+        "mode".into(),
+        "Mode".into(),
+        Button,
+        0.95,
+        4.9,
+        0.9,
+        0.9,
+        None,
+        Led::None,
+    ));
+    Profile {
+        id: "launch_control_xl3",
+        name: "Novation Launch Control XL 3",
+        port_hints: &["lcxl3 1 daw", "midiin2 (lcxl3"],
+        source: "Launch Control XL 3 programmer's reference guide v1.0",
+        notes: &[
+            "Uses the DAW interface (macOS: the \"LCXL3 … DAW\" port, Windows: MIDIIN2/MIDIOUT2 (LCXL3 …)). SYNC CORE switches DAW mode on when it connects and off when it disconnects – a DAW using the same port at the same time will conflict.",
+            "Button and encoder LEDs get exact RGB colours (SysEx 01h 53h; components sent as 0–127, as SysEx data bytes are 7-bit). Faders have no LEDs. No hardware blink is documented, so SYNC CORE blinks in software.",
+            "Pressing Mode switches the device to another surface mode; in a Custom Mode controls report on the other port. Press Mode and pick a DAW mode to come back.",
+        ],
+        width: 10.3,
+        height: 8.8,
+        controls: v,
+    }
+}
+
+/// Novation Launch Control 3, default Mode 8 (not editable, channel 16).
+/// Source: "Launch Control 3 user guide" v1.1 (Novation), appendix p.66 (CCs)
+/// and p.8 (layout). The device's LED/DAW protocol is in its own programmer's
+/// reference guide, which was not available → inputs only, no LEDs.
+pub fn launch_control_3() -> Profile {
+    use ControlKind::*;
+    const CH: u8 = 15; // MIDI channel 16
+    let mut v = Vec::new();
+    let x0 = 2.2;
+    for (row, base) in [13u8, 21].into_iter().enumerate() {
+        for i in 0..8u8 {
+            let n = base + i;
+            v.push(c(
+                format!("enc{n}"),
+                format!("Enc {}.{}", row + 1, i + 1),
+                Knob,
+                x0 + i as f32,
+                row as f32,
+                1.0,
+                1.0,
+                cc(CH, n),
+                Led::None,
+            ));
+        }
+    }
+    for i in 0..8u8 {
+        let n = 37 + i;
+        v.push(c(
+            format!("btn{n}"),
+            format!("Btn {}", i + 1),
+            Button,
+            x0 + i as f32,
+            2.3,
+            1.0,
+            0.8,
+            cc(CH, n),
+            Led::None,
+        ));
+    }
+    for (id, label, x, y, w) in [
+        ("page_up", "Page ▲", 0.0, 0.0, 0.9),
+        ("page_down", "Page ▼", 0.95, 0.0, 0.9),
+        ("track_left", "Track ◀", 0.0, 0.85, 0.9),
+        ("track_right", "Track ▶", 0.95, 0.85, 0.9),
+        ("shift", "Shift", 0.0, 1.6, 0.9),
+        ("mode", "Mode", 0.95, 1.6, 0.9),
+        ("function", "Function", 0.0, 2.3, 1.85),
+    ] {
+        v.push(c(
+            id.into(),
+            label.into(),
+            Button,
+            x,
+            y,
+            w,
+            0.75,
+            None,
+            Led::None,
+        ));
+    }
+    Profile {
+        id: "launch_control_3",
+        name: "Novation Launch Control 3 (Mode 8)",
+        port_hints: &["lc3 1 midi"],
+        source: "Launch Control 3 user guide v1.1, appendix \"Default Mode (8) parameters\"",
+        notes: &[
+            "Select Mode 8 on the device (Mode button). Encoders send CC 13–28, buttons CC 37–44, all on MIDI channel 16, on the \"LC3 1 MIDI\" port.",
+            "The user guide does not say whether the endless encoders send absolute or relative values in Mode 8: absolute is assumed – check with MONITOR.",
+            "No LED feedback yet: the LED protocol is in the Launch Control 3 programmer's reference guide (not supplied). Page/Track/Shift/Mode/Function send nothing in Mode 8.",
+        ],
+        width: 10.3,
+        height: 3.2,
+        controls: v,
+    }
 }
 
 pub fn generic() -> Profile {

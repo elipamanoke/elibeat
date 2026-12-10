@@ -20,8 +20,8 @@
 pub mod analysis;
 pub mod config;
 pub mod controllers;
-pub mod link;
 pub mod engine;
+pub mod link;
 pub mod logbuf;
 pub mod midi_in;
 pub mod status;

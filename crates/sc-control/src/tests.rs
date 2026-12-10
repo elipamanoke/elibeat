@@ -377,3 +377,145 @@ fn validation_and_json() {
     assert_eq!(c.bindings[0].color, "#3fe0ff");
     assert!(c.validate().is_ok());
 }
+
+/// Launch Control XL 3 (programmer's reference guide v1.0) and Launch Control 3
+/// (user guide v1.1, Mode 8): numbers as printed in the documents.
+#[test]
+fn launch_control_3_family_follows_the_documents() {
+    let x = profiles::launch_control_xl3();
+    let p = |id: &str| x.controls.iter().find(|c| c.id == id).unwrap().clone();
+    // p.9: encoders 13–36 and faders 5–12 on channel 16, buttons 37–52 on channel 1.
+    assert_eq!(
+        p("enc13").input,
+        Some(MidiIn::Cc {
+            channel: Some(15),
+            cc: 13
+        })
+    );
+    assert_eq!(
+        p("enc36").input,
+        Some(MidiIn::Cc {
+            channel: Some(15),
+            cc: 36
+        })
+    );
+    assert_eq!(
+        p("fader1").input,
+        Some(MidiIn::Cc {
+            channel: Some(15),
+            cc: 5
+        })
+    );
+    assert_eq!(
+        p("fader8").input,
+        Some(MidiIn::Cc {
+            channel: Some(15),
+            cc: 12
+        })
+    );
+    assert_eq!(
+        p("btn37").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 37
+        })
+    );
+    assert_eq!(
+        p("btn52").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 52
+        })
+    );
+    assert_eq!(
+        p("page_up").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 106
+        })
+    );
+    assert_eq!(
+        p("track_left").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 103
+        })
+    );
+    assert_eq!(
+        p("record").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 118
+        })
+    );
+    assert_eq!(
+        p("play").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 116
+        })
+    );
+    assert_eq!(
+        p("function").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 104
+        })
+    );
+    // Shift reports on channel 7 (feature control CC 3Fh); Mode has no message.
+    assert_eq!(
+        p("shift").input,
+        Some(MidiIn::Cc {
+            channel: Some(6),
+            cc: 63
+        })
+    );
+    assert_eq!(p("mode").input, None);
+    assert_eq!(x.controls.len(), 24 + 8 + 16 + 11);
+    // p.8 DAW mode on/off; p.12 RGB colour SysEx.
+    assert_eq!(
+        led::init_messages("launch_control_xl3"),
+        vec![vec![0x9f, 0x0c, 0x7f]]
+    );
+    assert_eq!(
+        led::exit_messages("launch_control_xl3"),
+        vec![vec![0x9f, 0x0c, 0x00]]
+    );
+    let mut out = Vec::new();
+    led::encode(&p("btn37").led, 0xff8000, 8, &mut out);
+    assert_eq!(
+        out[0],
+        vec![0xf0, 0, 0x20, 0x29, 2, 0x15, 1, 0x53, 37, 127, 64, 0, 0xf7]
+    );
+    assert_eq!(p("fader1").led, Led::None);
+
+    let l = profiles::launch_control_3();
+    let q = |id: &str| l.controls.iter().find(|c| c.id == id).unwrap().clone();
+    // Appendix p.66: Mode 8 on channel 16, encoders 13–28, buttons 37–44.
+    assert_eq!(
+        q("enc13").input,
+        Some(MidiIn::Cc {
+            channel: Some(15),
+            cc: 13
+        })
+    );
+    assert_eq!(
+        q("enc28").input,
+        Some(MidiIn::Cc {
+            channel: Some(15),
+            cc: 28
+        })
+    );
+    assert_eq!(
+        q("btn44").input,
+        Some(MidiIn::Cc {
+            channel: Some(15),
+            cc: 44
+        })
+    );
+    assert!(l.controls.iter().all(|c| c.led == Led::None));
+    assert!(
+        profiles::by_id("launch_control_xl3").is_some()
+            && profiles::by_id("launch_control_3").is_some()
+    );
+}

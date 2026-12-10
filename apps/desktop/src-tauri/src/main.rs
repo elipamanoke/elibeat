@@ -101,10 +101,7 @@ fn track(st: State<AppState>, player: u8) -> R<Option<sc_track::TrackData>> {
 
 /// Import a rekordbox USB/SD export into the library (runs on a worker thread).
 #[tauri::command]
-async fn import_library(
-    st: State<'_, AppState>,
-    path: String,
-) -> R<sc_rekordbox::ImportReport> {
+async fn import_library(st: State<'_, AppState>, path: String) -> R<sc_rekordbox::ImportReport> {
     // The engine lock is held only to read the library path; the import
     // itself goes through Engine::import_library which locks the library.
     let g = st.engine.lock();

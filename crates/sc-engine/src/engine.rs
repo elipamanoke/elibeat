@@ -646,7 +646,10 @@ fn core_loop(ctx: CoreCtx) {
                 Ok(Command::SetLink(s)) => {
                     log.info(
                         "link",
-                        format!("Ableton Link {}", if s.enabled { "Enabled" } else { "Disabled" }),
+                        format!(
+                            "Ableton Link {}",
+                            if s.enabled { "Enabled" } else { "Disabled" }
+                        ),
                     );
                     link.set(s.clone());
                     cfg.link = s;

@@ -162,6 +162,13 @@ Facts taken from the vendor documents the user supplied (not from memory):
   existing session / own tempo) are met by "manual tempo never leads"; TEMPO-4
   (20…999 BPM) by power-of-two folding. The rest needs LinkHut on a real network.
 
+Launch Control 3 family (documents supplied by the user):
+
+| Device | Document | Used facts |
+|---|---|---|
+| Launch Control XL 3 | *Launch Control XL 3 programmer's reference guide* v1.0 (Novation) | SysEx header `F0 00 20 29 02 15`; DAW mode on `9F 0C 7F` / off `9F 0C 00` on the DAW port; DAW-mode CC map (p.9 figure): encoders 13–20 / 21–28 / 29–36 and faders 5–12 on channel 16, buttons 37–44 / 45–52, Solo/Arm 65, Mute/Select 66, Function 104, Page 106/107, Track 103 (◀) / 102 (▶), Record 118, Play 116 on channel 1, Shift CC 63 on channel 7, Mode n/a; LED colour by CC on channel 1 (palette only as an image) or RGB SysEx `… 01 53 <index> <R> <G> <B> F7`. Port names from the user guide: "LCXL3 …", Windows MIDIIN2/MIDIOUT2. **Not stated:** RGB component range (0–127 assumed, 7-bit SysEx), hardware blink |
+| Launch Control 3 | *Launch Control 3 user guide* v1.1 (Novation) | Default Mode 8 (appendix p.66): encoders CC 13–28, buttons CC 37–44, MIDI channel 16; ports "LC3 1 MIDI" / "LC3 DAW". **Not stated:** absolute vs relative encoder values in Mode 8; LED/DAW protocol (in the separate *Launch Control 3 programmer's reference guide*, not supplied) |
+
 ## Pulse by Hybrid Constructs (reference only, not integrated)
 
 Read from the vendor pages via web search (the site itself is blocked from the

@@ -13,8 +13,8 @@
 //! UI wording follows the Ableton Link integration guidelines shipped with the
 //! SDK: the name is always "Ableton Link", its state "Enabled" / "Disabled".
 
-use serde::{Deserialize, Serialize};
 use sc_types::{ClockSnapshot, MonoNs, SourceKind, SourceObservation, SyncStatus};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -33,14 +33,23 @@ pub struct LinkSettings {
 
 impl Default for LinkSettings {
     fn default() -> Self {
-        Self { enabled: false, quantum: 4.0, lead: true, start_stop_sync: false, lead_offset_ms: 0.0 }
+        Self {
+            enabled: false,
+            quantum: 4.0,
+            lead: true,
+            start_stop_sync: false,
+            lead_offset_ms: 0.0,
+        }
     }
 }
 
 impl LinkSettings {
     pub fn validate(&self) -> Result<(), String> {
         if !(1.0..=16.0).contains(&self.quantum) || self.quantum.fract() != 0.0 {
-            return Err(format!("Ableton Link quantum must be a whole number 1…16, got {}", self.quantum));
+            return Err(format!(
+                "Ableton Link quantum must be a whole number 1…16, got {}",
+                self.quantum
+            ));
         }
         if !(-500.0..=500.0).contains(&self.lead_offset_ms) {
             return Err("Ableton Link lead offset must be within ±500 ms".into());
@@ -97,7 +106,10 @@ fn master_bar_pos(s: &ClockSnapshot, t: MonoNs) -> f64 {
 /// Whether the master clock may lead the session right now.
 pub fn may_lead(s: &ClockSnapshot) -> bool {
     matches!(s.status, SyncStatus::Locked)
-        && !matches!(s.active_source, None | Some(SourceKind::Manual) | Some(SourceKind::AbletonLink))
+        && !matches!(
+            s.active_source,
+            None | Some(SourceKind::Manual) | Some(SourceKind::AbletonLink)
+        )
         && s.bpm > 1.0
 }
 
@@ -130,7 +142,10 @@ impl LinkHub {
             state: rusty_link::SessionState::new(),
             last_sample: 0,
             last_correction: None,
-            view: LinkView { available: cfg!(feature = "link"), ..Default::default() },
+            view: LinkView {
+                available: cfg!(feature = "link"),
+                ..Default::default()
+            },
         };
         h.set(settings);
         h
@@ -205,7 +220,11 @@ impl LinkHub {
             let cur = self.state.beat_at_time(link_us, q);
             let err = wrap_diff(target, cur.rem_euclid(q), q);
             let err_ms = err * 60_000.0 / snap.bpm;
-            if err_ms.abs() > PHASE_TOLERANCE_MS && self.last_correction.is_none_or(|t| mono_at - t > MIN_CORRECTION_GAP_NS) {
+            if err_ms.abs() > PHASE_TOLERANCE_MS
+                && self
+                    .last_correction
+                    .is_none_or(|t| mono_at - t > MIN_CORRECTION_GAP_NS)
+            {
                 self.state.force_beat_at_time(cur + err, link_us, q);
                 self.last_correction = Some(mono_at);
                 self.view.corrections += 1;
@@ -251,7 +270,10 @@ impl LinkHub {
         let link = self.link.as_ref()?;
         link.capture_app_session_state(&mut self.state);
         let us = link.clock_micros();
-        Some((self.state.tempo(), self.state.beat_at_time(us, self.settings.quantum)))
+        Some((
+            self.state.tempo(),
+            self.state.beat_at_time(us, self.settings.quantum),
+        ))
     }
 }
 
@@ -299,7 +321,14 @@ mod tests {
         s.status = SyncStatus::Freewheel;
         assert!(!may_lead(&s));
         assert!(LinkSettings::default().validate().is_ok());
-        assert!(LinkSettings { quantum: 2.5, ..Default::default() }.validate().is_err());
+        assert!(
+            LinkSettings {
+                quantum: 2.5,
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]
@@ -316,7 +345,10 @@ mod tests {
     #[cfg(feature = "link")]
     #[test]
     fn leads_session_tempo_and_phase() {
-        let mut hub = LinkHub::new(LinkSettings { enabled: true, ..Default::default() });
+        let mut hub = LinkHub::new(LinkSettings {
+            enabled: true,
+            ..Default::default()
+        });
         let now = sc_time::now_ns();
         let s = snap(127.5, now, 4.0 * 10.0 + 1.25, SourceKind::DjLink);
         let (tempo, beat) = hub.lead_once(&s).expect("link instance");
@@ -339,7 +371,11 @@ mod tests {
     fn follows_a_peer_session() {
         let other = rusty_link::AblLink::new(133.0);
         other.enable(true);
-        let mut hub = LinkHub::new(LinkSettings { enabled: true, lead: false, ..Default::default() });
+        let mut hub = LinkHub::new(LinkSettings {
+            enabled: true,
+            lead: false,
+            ..Default::default()
+        });
         let start = std::time::Instant::now();
         let mut out = Vec::new();
         while start.elapsed().as_secs() < 8 {
@@ -362,7 +398,10 @@ mod tests {
         let beat_then = st.beat_at_time(us + (o.beat_time_ns - now) / 1000, 4.0);
         let dist = (beat_then - beat_then.round()).abs() * 60_000.0 / 133.0;
         assert!(dist < 1.0, "beat time off by {dist} ms");
-        assert_eq!(o.beat_in_bar, Some((beat_then.round() as i64).rem_euclid(4) as u8));
+        assert_eq!(
+            o.beat_in_bar,
+            Some((beat_then.round() as i64).rem_euclid(4) as u8)
+        );
         other.enable(false);
     }
 }

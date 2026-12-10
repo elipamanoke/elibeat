@@ -118,7 +118,11 @@ impl SyncConfig {
         let defaults = SyncConfig::default();
         for k in SourceKind::ALL {
             if !self.priority.contains(&k) {
-                let at = self.priority.iter().position(|&p| p == SourceKind::Manual).unwrap_or(self.priority.len());
+                let at = self
+                    .priority
+                    .iter()
+                    .position(|&p| p == SourceKind::Manual)
+                    .unwrap_or(self.priority.len());
                 self.priority.insert(at, k);
             }
             self.sources
