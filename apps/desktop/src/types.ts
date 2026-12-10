@@ -160,7 +160,31 @@ export interface EngineStatus {
   log_seq: number;
   players: PlayerTrackView[];
   show: ShowStatus;
+  sequencers?: SeqStatus[];
 }
+
+// ---- step sequencer (sc-seq) ----
+export type ChainMode = "loop" | "hold_last" | "stop";
+export type Launch = "bar" | "pattern_end" | "step";
+export type EnvTarget = { type: "osc"; address: string } | { type: "midi_cc"; channel: number; cc: number } | { type: "dmx"; channel: number };
+export interface Envelope {
+  output: string; target: EnvTarget; min: number; max: number;
+  attack: number; hold: number; release: number; unit: "beats" | "ms";
+  curve: "linear" | "exponential" | "smooth"; rate_hz: number; velocity: boolean;
+}
+export interface SeqLane { id: string; name: string; mute: boolean; actions: Action[]; envelope: Envelope | null }
+export interface SeqPattern { id: string; name: string; length: number; repeats: number; steps: Record<string, number[]> }
+export interface Sequencer {
+  id: string; name: string; enabled: boolean; steps_per_beat: number; chain: ChainMode; auto_start: boolean;
+  lanes: SeqLane[]; patterns: SeqPattern[];
+}
+export interface SeqPosition { pattern: number; pass: number; step: number }
+export interface SeqStatus { id: string; running: boolean; position: SeqPosition | null; queued: number | null }
+export type SeqCommand =
+  | { cmd: "start"; id: string; launch?: Launch }
+  | { cmd: "stop"; id: string }
+  | { cmd: "jump"; id: string; pattern: number; launch?: Launch }
+  | { cmd: "stop_all" };
 
 // ---- tracks, library and show (sc-track / sc-show / sc-engine) ----
 
@@ -297,6 +321,7 @@ export interface EngineConfig {
   generators: Record<string, unknown>;
   trigger_lookahead_ms: number;
   show?: Show;
+  sequencers?: Sequencer[];
   library_path?: string | null;
   metadata?: { enabled: boolean; query_port: number };
   [k: string]: unknown;
@@ -336,4 +361,5 @@ export type Command =
   | { cmd: "set_rules"; arg: TriggerRule[] }
   | { cmd: "test_rule"; arg: string }
   | { cmd: "clock_stop" }
-  | { cmd: "clock_resume" };
+  | { cmd: "clock_resume" }
+  | { cmd: "seq"; arg: SeqCommand };

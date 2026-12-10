@@ -137,6 +137,18 @@ single rule for exactly this purpose.
   `/sync-core/bpm`, `/sync-core/drop` – assign with OSC learn. The OSC state
   stream (`/sync-core/phase` etc.) gives continuous ramps for modulation.
 
+## HeadsUp by Hybrid Constructs (reference only, not integrated)
+
+Read from the vendor's site/search snippets (the site itself was not reachable
+from the build environment): a timecode monitor for live shows. Cues are marked
+on the audio track; LTC, MTC or Art-Net timecode (or an internal clock) runs
+the show; each department (lighting, video, stage manager) sees only its own
+cues with a countdown (last 3 s counted); any browser on the local network is a
+display; acts can be pushed back and later cues follow; notes to all screens or
+one department; the server runs locally (no internet). macOS and Windows.
+Its network protocol is not published, so SYNC CORE does not talk to HeadsUp;
+the peer link in ROADMAP phase 10 is SYNC CORE's own design with similar goals.
+
 ## Generic protocols (verified by byte-layout tests)
 
 * **Art-Net 4 ArtDmx** – "Art-Net\0", OpCode 0x5000 LE, ProtVer 14,

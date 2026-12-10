@@ -122,6 +122,9 @@ pub struct EngineConfig {
     /// Track-bound show cues, phrase and track triggers.
     #[serde(default)]
     pub show: sc_show::Show,
+    /// Step sequencers (patterns, lanes, envelopes).
+    #[serde(default)]
+    pub sequencers: Vec<sc_seq::Sequencer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,6 +166,7 @@ impl Default for EngineConfig {
             metadata: MetadataSettings::default(),
             library_path: None,
             show: sc_show::Show::default(),
+            sequencers: Vec::new(),
         }
     }
 }
@@ -205,6 +209,14 @@ impl EngineConfig {
         for o in self.show.outputs() {
             if !ids.contains(&o.as_str()) {
                 anyhow::bail!("show targets unknown output '{o}'");
+            }
+        }
+        sc_seq::validate_all(&self.sequencers).map_err(|e| anyhow::anyhow!(e))?;
+        for sq in &self.sequencers {
+            for o in sq.outputs() {
+                if !ids.contains(&o.as_str()) {
+                    anyhow::bail!("sequencer '{}' targets unknown output '{o}'", sq.id);
+                }
             }
         }
         let max_lat = self

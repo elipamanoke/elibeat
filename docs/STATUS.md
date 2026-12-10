@@ -118,6 +118,20 @@ not have to run alongside it.
 | Firing ahead of the beat (lookahead per cue) | – | ❌ | show events fire when the beat packet arrives (+ output latency compensation) |
 | Player control (sync, master, fader start) | – | ❌ | deliberately not implemented |
 
+## J – Step sequencer (`sc-seq`, Sequencer tab)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Sequencers with lanes × steps, locked to the master clock | ✅ | 1/2/3/4/6/8 steps per beat; several sequencers run in parallel ("layers"); steps are predicted in the look-ahead window and sent on the grid like grid rules (test: 125 ms grid at 120 BPM, every step exactly once) |
+| Step velocity | ✅ | 0…1 per step; `velocity` argument for OSC/CC/DMX, MIDI note velocity scaled |
+| Pattern chain with repeats per pattern | ✅ | after `repeats` passes the next pattern follows; after the last: loop / repeat last / stop |
+| Start on next bar, jump to a pattern at pattern end / next bar / next step | ✅ | jump is shown as queued until it takes effect |
+| Envelopes per lane (attack / hold / release, beats or ms, linear / exponential / smooth) | ✅ | rendered at 1…200 Hz as OSC float, MIDI CC or DMX channel; retrigger restarts; resting value sent exactly at the end of the release; only changed values are sent |
+| Live editing | ✅ | saving keeps running sequencers at their chain position |
+| Sequencer UI (grid, velocity, chain with pass counter, lane targets, envelope editor + preview) | 🧪 | verified in the browser simulation; not yet against a real Resolume/ONYX/MagicQ |
+| Start/stop/jump from a MIDI controller | ❌ | planned with controller mapping (ROADMAP 10) |
+| Swing, probability, per-step parameter locks | ❌ | |
+
 ## H – User interface
 
 | Feature | Status | Notes |

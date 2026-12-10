@@ -1656,6 +1656,7 @@ dependencies = [
  "sc-events",
  "sc-output",
  "sc-rekordbox",
+ "sc-seq",
  "sc-show",
  "sc-showkontrol",
  "sc-sync",
@@ -1700,6 +1701,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sc-seq"
+version = "0.1.0"
+dependencies = [
+ "sc-events",
+ "sc-output",
+ "sc-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

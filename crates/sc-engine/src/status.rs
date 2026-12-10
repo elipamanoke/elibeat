@@ -75,6 +75,8 @@ pub struct EngineStatus {
     /// Loaded track, position and show state per player.
     pub players: Vec<PlayerTrackView>,
     pub show: ShowStatus,
+    /// Step sequencers: running, chain position, queued jump.
+    pub sequencers: Vec<sc_seq::SeqStatus>,
 }
 
 /// What a player has loaded and where it is (BLT-style player window).

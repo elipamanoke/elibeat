@@ -70,6 +70,10 @@ pub enum Command {
     LibraryChanged,
     /// Fetch the metadata of all loaded tracks again.
     RefreshTracks,
+    /// Replace the step sequencers (running ones keep running).
+    SetSequencers(Vec<sc_seq::Sequencer>),
+    /// Start / stop / jump a sequencer.
+    Seq(sc_seq::SeqCommand),
 }
 
 struct Shared {
@@ -372,6 +376,22 @@ impl Engine {
         Ok(())
     }
 
+    /// Replace the step sequencers live. Validates them and their outputs;
+    /// the caller persists the configuration.
+    pub fn set_sequencers(&mut self, seqs: Vec<sc_seq::Sequencer>) -> anyhow::Result<()> {
+        sc_seq::validate_all(&seqs).map_err(|e| anyhow::anyhow!(e))?;
+        for s in &seqs {
+            for o in s.outputs() {
+                if !self.cfg.outputs.iter().any(|x| x.id == o) {
+                    anyhow::bail!("sequencer '{}' targets unknown output '{o}'", s.id);
+                }
+            }
+        }
+        self.cfg.sequencers = seqs.clone();
+        self.command(Command::SetSequencers(seqs));
+        Ok(())
+    }
+
     /// Search the library (title/artist substring) – for the show editor.
     pub fn library_search(&self, q: &str, limit: usize) -> Vec<sc_track::TrackMeta> {
         let q = q.to_lowercase();
@@ -495,6 +515,11 @@ fn core_loop(ctx: CoreCtx) {
         ..Default::default()
     };
 
+    let mut seqs = sc_seq::SeqEngine::new(
+        cfg.sequencers.clone(),
+        (cfg.trigger_lookahead_ms * 1e6) as MonoNs,
+    );
+    let mut seq_fired: Vec<sc_seq::SeqFired> = Vec::new();
     let mut show = sc_show::ShowEngine::new(cfg.show.clone());
     let mut show_fired: Vec<sc_show::ShowFired> = Vec::new();
     let mut show_log: std::collections::VecDeque<sc_show::ShowFired> =
@@ -537,6 +562,21 @@ fn core_loop(ctx: CoreCtx) {
         // ---------- commands ----------
         loop {
             match cmd.try_recv() {
+                Ok(Command::SetSequencers(list)) => {
+                    if let Err(e) = sc_seq::validate_all(&list) {
+                        log.error("sequencer", e);
+                        continue;
+                    }
+                    log.info("sequencer", format!("{} sequencer(s) loaded", list.len()));
+                    seqs.set(list.clone());
+                    cfg.sequencers = list;
+                }
+                Ok(Command::Seq(c)) => {
+                    let snap = sync.snapshot(now);
+                    if !seqs.command(&c, &snap, now) {
+                        log.warn("sequencer", format!("command not applied: {c:?}"));
+                    }
+                }
                 Ok(Command::SetShow(sh)) => {
                     if let Err(e) = sh.validate() {
                         log.error("show", e);
@@ -695,6 +735,8 @@ fn core_loop(ctx: CoreCtx) {
 
         // ---------- triggers & generators ----------
         triggers.tick(&snap, &musical, now, &mut sched);
+        seqs.tick(&snap, now, &mut sched, &mut seq_fired);
+        seq_fired.clear();
 
         // ---------- loaded tracks + show ----------
         let present: Vec<u8> = dj.players.keys().copied().collect();
@@ -867,6 +909,7 @@ fn core_loop(ctx: CoreCtx) {
                     library_tracks: shared.library.read().len(),
                     library_path: cfg.library_path.as_ref().map(|p| p.display().to_string()),
                 },
+                sequencers: seqs.status(&snap, now),
             };
             *shared.status.lock() = Some(st);
         }
@@ -1049,6 +1092,10 @@ fn handle_command(
         Command::ClockStop => sync.clock_mut().stop(now),
         Command::ClockResume => sync.clock_mut().resume(now),
         // handled in the core loop
-        Command::SetShow(_) | Command::LibraryChanged | Command::RefreshTracks => {}
+        Command::SetShow(_)
+        | Command::LibraryChanged
+        | Command::RefreshTracks
+        | Command::SetSequencers(_)
+        | Command::Seq(_) => {}
     }
 }

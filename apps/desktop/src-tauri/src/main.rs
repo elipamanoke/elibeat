@@ -141,6 +141,16 @@ fn save_show(st: State<AppState>, show: sc_show::Show) -> R<()> {
     Ok(())
 }
 
+/// Apply the step sequencers live and persist them in the configuration file.
+#[tauri::command]
+fn save_sequencers(st: State<AppState>, sequencers: Vec<sc_seq::Sequencer>) -> R<()> {
+    let mut g = st.engine.lock();
+    let e = g.as_mut().ok_or("engine not running")?;
+    e.set_sequencers(sequencers).map_err(err)?;
+    e.config().save(&st.config_path).map_err(err)?;
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct Devices {
     audio: Vec<sc_audio_io::DeviceInfo>,
@@ -210,7 +220,8 @@ fn main() {
             import_library,
             library_search,
             library_track,
-            save_show
+            save_show,
+            save_sequencers
         ])
         .run(tauri::generate_context!())
         .expect("error while running SYNC CORE");

@@ -1,0 +1,16 @@
+[package]
+name = "sc-seq"
+description = "SYNC CORE step sequencer: beat-locked patterns with lanes, pattern chains and envelopes (OSC/MIDI CC/DMX)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sc-types = { workspace = true }
+sc-events = { workspace = true }
+sc-output = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

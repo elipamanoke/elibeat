@@ -29,6 +29,7 @@ sc-events = { workspace = true }
 sc-track = { workspace = true }
 sc-rekordbox = { workspace = true }
 sc-show = { workspace = true }
+sc-seq = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 crossbeam-channel = { workspace = true }

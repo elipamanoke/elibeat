@@ -183,3 +183,25 @@ dbserver client. Desktop commands: `track(player)`, `import_library(path)`,
 `library_search(query)`, `library_track(signature)`, `save_show(show)`.
 `EngineStatus.players[]` and `EngineStatus.show` carry per-player track state
 and recent show firings.
+
+## 8. Step sequencers (`EngineConfig.sequencers`)
+
+```json
+{ "id": "seq1", "name": "Strobe & Layers", "steps_per_beat": 4, "chain": "loop", "auto_start": false,
+  "lanes": [
+    { "id": "kick", "name": "Strobe", "actions": [
+        { "type": "dmx", "output": "dmx", "channel": 1, "value": { "type": "velocity" }, "release_ms": 40 } ] },
+    { "id": "dim", "name": "Layer 2 opacity", "envelope": {
+        "output": "resolume", "target": { "type": "osc", "address": "/composition/layers/2/video/opacity" },
+        "min": 0, "max": 1, "attack": 0, "hold": 0.25, "release": 0.75, "unit": "beats",
+        "curve": "exponential", "rate_hz": 60, "velocity": true } } ],
+  "patterns": [
+    { "id": "a", "name": "A", "length": 16, "repeats": 4, "steps": { "kick": [1,0,0,0, 1,0,0,0], "dim": [0,0,0.6] } } ] }
+```
+
+* `chain`: `loop` | `hold_last` | `stop`. Steps: 0 = off, otherwise velocity 0…1; missing steps are off.
+* Envelope `target`: `osc` (float, min…max as given), `midi_cc` (min/max 0…1 → 0…127), `dmx` (→ 0…255).
+* Commands: `{"cmd":"seq","arg":{"cmd":"start","id":"seq1","launch":"bar"}}`,
+  `{"cmd":"stop","id":…}`, `{"cmd":"jump","id":…,"pattern":1,"launch":"pattern_end"|"bar"|"step"}`, `{"cmd":"stop_all"}`.
+* Status: `EngineStatus.sequencers[] = { id, running, position: { pattern, pass, step } | null, queued }`.
+* Tauri: `save_sequencers(sequencers)` applies live and persists.

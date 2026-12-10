@@ -2,7 +2,7 @@
 // browser (`npm run dev` without Tauri) a local simulation stands in so the
 // UI can be developed and reviewed without the engine. The UI shows a
 // "SIMULATION" badge in that case.
-import type { ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, Show, SourceKind, TrackData, TrackMeta } from "./types";
+import type { ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, SeqStatus, Sequencer, Show, SourceKind, TrackData, TrackMeta } from "./types";
 import { signatureOf } from "./types";
 
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -29,13 +29,14 @@ export const api = {
   librarySearch: (query: string) => invoke<TrackMeta[]>("library_search", { query }),
   libraryTrack: (signature: string) => invoke<TrackData | null>("library_track", { signature }),
   saveShow: (show: Show) => invoke<void>("save_show", { show }),
+  saveSequencers: (sequencers: Sequencer[]) => invoke<void>("save_sequencers", { sequencers }),
 };
 
 // ------------------------------------------------------------------ mock ----
 
 const t0 = performance.now();
 const nowNs = () => Math.round((performance.now() - t0) * 1e6) + 1e9;
-const sim = { bpm: 128, armed: new Set<string>(), log: [] as LogEntry[], seq: 0, taps: [] as number[], fired: 0, offsetBeats: 0 };
+const sim = { seqs: new Map<string, { running: boolean; anchor: number; pattern: number; queued: number | null }>(), bpm: 128, armed: new Set<string>(), log: [] as LogEntry[], seq: 0, taps: [] as number[], fired: 0, offsetBeats: 0 };
 function mlog(level: LogEntry["level"], module: string, message: string) {
   sim.seq += 1;
   sim.log.push({ seq: sim.seq, t_ms: performance.now() - t0, level, module, message });
@@ -66,6 +67,18 @@ let mockConfig: EngineConfig = {
   generators: {},
   trigger_lookahead_ms: 60,
   show: { cues: [], phrase_triggers: [], track_triggers: [] },
+  sequencers: [{
+    id: "seq1", name: "Strobe & Layers", enabled: true, steps_per_beat: 4, chain: "loop", auto_start: false,
+    lanes: [
+      { id: "kick", name: "Strobe", mute: false, actions: [{ type: "dmx", output: "dmx", channel: 1, value: { type: "velocity" }, release_ms: 40, release_value: 0 }], envelope: null },
+      { id: "dim", name: "Layer 2 opacity", mute: false, actions: [], envelope: { output: "resolume", target: { type: "osc", address: "/composition/layers/2/video/opacity" }, min: 0, max: 1, attack: 0, hold: 0.25, release: 0.75, unit: "beats", curve: "exponential", rate_hz: 60, velocity: true } },
+      { id: "clip", name: "Clip 1-3", mute: false, actions: [{ type: "osc", output: "resolume", address: "/composition/layers/1/clips/3/connect", args: [{ type: "int", value: 1 }] }], envelope: null },
+    ],
+    patterns: [
+      { id: "a", name: "A Groove", length: 16, repeats: 4, steps: { kick: [1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0], dim: [0,0,0.6,0,0,0,0.6,0,0,0,0.6,0,0,0,1,0], clip: [1] } },
+      { id: "b", name: "B Build", length: 16, repeats: 2, steps: { kick: [1,0,1,0,1,0,1,0,1,0,1,0,1,1,1,1], dim: [0.3,0,0.4,0,0.5,0,0.6,0,0.7,0,0.8,0,0.9,0,1,0], clip: [] } },
+    ],
+  }],
   library_path: "library.json",
 };
 
@@ -141,6 +154,7 @@ function mockStatus(): EngineStatus {
     log_seq: sim.seq,
     players: mockPlayers(),
     show: { cues: mockConfig.show?.cues.length ?? 0, phrase_triggers: mockConfig.show?.phrase_triggers.length ?? 0, track_triggers: mockConfig.show?.track_triggers.length ?? 0, fired_total: 0, recent: [], library_tracks: 2, library_path: "library.json (simulation)" },
+    sequencers: mockSeqStatus(),
   };
 }
 
@@ -172,12 +186,20 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
       return Object.values(simTracks).map((t) => t.meta).filter((m) => `${m.title} ${m.artist}`.toLowerCase().includes(String(args?.query ?? "").toLowerCase()));
     case "library_track":
       return Object.values(simTracks).find((t) => signatureOf(t.meta) === args?.signature) ?? null;
+    case "save_sequencers": {
+      const list = structuredClone(args?.sequencers as Sequencer[]);
+      mockConfig = { ...mockConfig, sequencers: list };
+      for (const q of list) if (!sim.seqs.has(q.id)) sim.seqs.set(q.id, { running: false, anchor: 0, pattern: 0, queued: null });
+      mlog("info", "sequencer", `${list.length} sequencer(s) saved (simulation)`);
+      return;
+    }
     case "save_show":
       mockConfig = { ...mockConfig, show: structuredClone(args?.show as Show) };
       mlog("info", "show", "show saved (simulation)");
       return;
     case "command": {
       const c = args?.cmd as Command;
+      if (c.cmd === "seq") mockSeqCommand(c.arg);
       if (c.cmd === "arm_all") (c.arg ? mockConfig.outputs.forEach((o) => sim.armed.add(o.id)) : sim.armed.clear());
       if (c.cmd === "arm") (c.arg.armed ? sim.armed.add(c.arg.output) : sim.armed.delete(c.arg.output));
       if (c.cmd === "halve_tempo") sim.bpm /= 2;
@@ -194,4 +216,37 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
     }
   }
   throw new Error(`unknown command ${cmd}`);
+}
+
+// Simulated sequencer transport: steps from the simulated clock, chain by repeats.
+function mockSeqCommand(c: import("./types").SeqCommand) {
+  const s = snapshot();
+  const list = mockConfig.sequencers ?? [];
+  const stepNow = (q: Sequencer) => Math.floor(s.beat_position * q.steps_per_beat);
+  const nextBar = (q: Sequencer) => Math.ceil(s.beat_position / 4) * 4 * q.steps_per_beat;
+  if (c.cmd === "stop_all") { sim.seqs.forEach((v) => { v.running = false; }); return; }
+  const q = list.find((x) => x.id === c.id);
+  if (!q) return;
+  const st = sim.seqs.get(q.id) ?? { running: false, anchor: 0, pattern: 0, queued: null };
+  sim.seqs.set(q.id, st);
+  if (c.cmd === "start") Object.assign(st, { running: true, anchor: c.launch === "step" ? stepNow(q) + 1 : nextBar(q), pattern: 0, queued: null });
+  if (c.cmd === "stop") st.running = false;
+  if (c.cmd === "jump") Object.assign(st, { running: true, anchor: nextBar(q), pattern: c.pattern, queued: null });
+}
+
+export function mockSeqStatus(): SeqStatus[] {
+  const s = snapshot();
+  return (mockConfig.sequencers ?? []).map((q) => {
+    const st = sim.seqs.get(q.id);
+    const k = Math.floor(s.beat_position * q.steps_per_beat);
+    if (!st?.running || k < st.anchor || q.patterns.length === 0) return { id: q.id, running: !!st?.running, position: null, queued: null };
+    const spans = q.patterns.map((p) => p.length * p.repeats);
+    const off = spans.slice(0, st.pattern).reduce((a, b) => a + b, 0);
+    const total = spans.reduce((a, b) => a + b, 0);
+    let r = (k - st.anchor + off) % total;
+    let i = 0;
+    while (r >= spans[i]) { r -= spans[i]; i += 1; }
+    const len = q.patterns[i].length;
+    return { id: q.id, running: true, position: { pattern: i, pass: Math.floor(r / len), step: r % len }, queued: null };
+  });
 }
