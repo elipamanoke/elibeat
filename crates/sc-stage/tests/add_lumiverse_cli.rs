@@ -9,18 +9,22 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn example() -> PathBuf {
+    // Where the test binary sits depends on the cargo version (`deps/` next
+    // to `examples/`, or a separate build directory since cargo's build-dir
+    // layout); the finished example is in `<profile>/examples/` either way,
+    // so look for it in every directory above the test binary.
+    let name = format!("add_lumiverse{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().unwrap();
     let p = exe
-        .parent()
-        .and_then(|d| d.parent())
-        .unwrap()
-        .join("examples")
-        .join(format!("add_lumiverse{}", std::env::consts::EXE_SUFFIX));
-    assert!(
-        p.exists(),
-        "{} not built; `cargo test -p sc-stage` builds it",
-        p.display()
-    );
+        .ancestors()
+        .map(|d| d.join("examples").join(&name))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "examples/{name} not found above {}; `cargo test -p sc-stage` builds it",
+                exe.display()
+            )
+        });
     // A filtered run (`--test add_lumiverse_cli`) does not rebuild examples;
     // checking an old binary would prove nothing about the source.
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/add_lumiverse.rs");
