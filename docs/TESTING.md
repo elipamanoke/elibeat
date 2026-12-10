@@ -124,6 +124,19 @@ Apple Silicon, 12 cores, macOS, 2026-12-10):
 | `sleep_until_precise`, worst of 1–200 ms | 9.9 ms (one outlier at 10 ms) | **0.37 ms** |
 | Spinning thread, longest time without CPU | 0.06 ms | 0.11 ms |
 
+`sync-core bench` on the same Mac (OSC scheduled send → loopback receive, n=200):
+
+| Build | median | p95 | p99 | max |
+|---|---|---|---|---|
+| before the fix (whole waits up to 4 ms, 1 ms slack) | 198 µs | 430 µs | 1250 µs | 4757 µs |
+| halving waits down to 1 ms, 1.5 ms slack, QoS on sender + receiver | 187 µs | 335 µs | 1028 µs | 2815 µs |
+
+Same Mac, analysis: 197× real time, worst 256-frame block 2.2 ms (38 % of
+its 5.8 ms budget). The remaining ~1 % of sends between 1 and 3 ms late are
+well below one video frame (16.7 ms at 60 fps) and one DMX frame (~23 ms);
+the loopback figure also includes the receiving thread's wake-up. Linux
+reference: median 62 µs, p99 286 µs.
+
 Plain sleeps on macOS overshoot by roughly a quarter of their length (timer
 coalescing), which is why `sleep_until_precise` sleeps in halving steps and
 timing threads run at QoS user-interactive. In CI these six tests run on macOS in an

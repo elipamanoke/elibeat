@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useLiveBeat } from "../hooks";
+import { mix, useThemeColors } from "../theme";
 import type { AudioView, ClockSnapshot, EngineStatus } from "../types";
 import { SOURCE_LABEL } from "../types";
 
@@ -42,6 +43,11 @@ export function TopBar({ status, sim }: { status: EngineStatus | null; sim: bool
         <div className="meter" title="Clock confidence">
           <div style={{ width: pct(s?.confidence ?? 0) }} />
         </div>
+      </div>
+      <div className="inlevel" title="Input level (audio analysis)">
+        <span>INPUT</span>
+        <div className="lvl"><div style={{ width: pct(Math.max(0, Math.min(1, ((status?.audio.rms_db ?? -90) + 60) / 60))) }} /></div>
+        <small>{status?.audio.running ? `${(status.audio.rms_db ?? -90).toFixed(0)} dB` : "off"}</small>
       </div>
       <button className={`arm ${anyArmed ? "armed" : ""}`} onClick={() => api.command({ cmd: "arm_all", arg: !anyArmed })} title="Outputs start disarmed. Arm to send to the show.">
         {anyArmed ? "● ARMED – DISARM ALL" : "ARM ALL OUTPUTS"}
@@ -96,12 +102,13 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) =
 }
 
 function Waveform({ audio }: { audio: AudioView }) {
+  const th = useThemeColors();
   const ref = useCanvas(
     (ctx, w, h) => {
       const wf = audio.waveform;
       const n = Math.min(wf.length, 600);
       const pts = wf.slice(-n);
-      ctx.fillStyle = "#2f8cff";
+      ctx.fillStyle = th.a1;
       const bw = w / 600;
       pts.forEach(([mn, mx], i) => {
         const x = w - (n - i) * bw;
@@ -109,27 +116,27 @@ function Waveform({ audio }: { audio: AudioView }) {
         const y1 = h / 2 - mn * h * 0.48;
         ctx.fillRect(x, y0, Math.max(1, bw), Math.max(1, y1 - y0));
       });
-      ctx.fillStyle = "#ffffff22";
+      ctx.fillStyle = mix(th.bg, th.text, 0.15);
       ctx.fillRect(0, h / 2, w, 1);
     },
-    [audio.waveform],
+    [audio.waveform, th],
   );
   return <canvas ref={ref} className="wave" />;
 }
 
 function Spectrum({ audio }: { audio: AudioView }) {
+  const th = useThemeColors();
   const ref = useCanvas(
     (ctx, w, h) => {
       const sp = audio.spectrum_db;
       const bw = w / Math.max(1, sp.length);
       sp.forEach((db, i) => {
         const v = Math.max(0, Math.min(1, (db + 90) / 90));
-        const hue = 210 - (i / sp.length) * 190;
-        ctx.fillStyle = `hsl(${hue} 80% 55%)`;
+        ctx.fillStyle = mix(th.a1, th.a2, i / Math.max(1, sp.length - 1));
         ctx.fillRect(i * bw + 1, h - v * h, bw - 2, v * h);
       });
     },
-    [audio.spectrum_db],
+    [audio.spectrum_db, th],
   );
   return <canvas ref={ref} className="spectrum" />;
 }
