@@ -58,9 +58,13 @@ pub fn secs_to_ns(s: f64) -> MonoNs {
 
 /// Sleep until `deadline` with sub-millisecond precision.
 ///
-/// OS sleeps overshoot by 50 µs – 2 ms depending on platform and timer
-/// resolution, so we sleep coarsely until `spin_margin` before the deadline and
-/// then spin (with `spin_loop` hints and yields). Used by the output scheduler.
+/// OS sleeps overshoot: 50 µs – 2 ms on Linux and Windows (with
+/// [`init_timing`]), and on macOS by a *fraction of the requested duration*
+/// (timer coalescing), which reaches tens of milliseconds for long sleeps.
+/// So we never block in one long piece: each sleep covers at most half of
+/// the time left before `spin_margin`, sleeps shorter than ~4 ms are taken
+/// whole, and the last `spin_margin` is spent spinning (with `spin_loop`
+/// hints and yields). Used by the output scheduler and the simulators.
 pub fn sleep_until_precise(deadline: MonoNs, spin_margin: Duration) {
     loop {
         let now = now_ns();
@@ -70,12 +74,84 @@ pub fn sleep_until_precise(deadline: MonoNs, spin_margin: Duration) {
         }
         let rem = Duration::from_nanos(remaining as u64);
         if rem > spin_margin {
-            std::thread::sleep(rem - spin_margin);
+            std::thread::sleep(sleep_step(rem - spin_margin));
         } else if rem > Duration::from_micros(50) {
             std::thread::yield_now();
         } else {
             std::hint::spin_loop();
         }
+    }
+}
+
+/// How long it is safe to block in one OS wait (sleep, channel or socket
+/// timeout) when `left` remains before the moment the caller must be awake.
+///
+/// Long waits are halved so that a proportional overshoot (macOS timer
+/// coalescing) or a coarse timer tick (Windows) is caught by the next, shorter
+/// wait; waits up to 4 ms are returned unchanged.
+#[inline]
+pub fn sleep_step(left: Duration) -> Duration {
+    const WHOLE: Duration = Duration::from_millis(4);
+    if left <= WHOLE {
+        left
+    } else {
+        (left / 2).max(WHOLE)
+    }
+}
+
+/// Prepare the process for precise timing. Idempotent; call once at start.
+///
+/// * Windows: `timeBeginPeriod(1)` – the system timer runs at 1 ms instead of
+///   15.6 ms, so sleeps, condition variables, channel and socket timeouts
+///   wake on time (multimedia/audio applications do the same; the period is
+///   kept for the lifetime of the process).
+/// * Other platforms: nothing to do.
+pub fn init_timing() {
+    static DONE: OnceLock<()> = OnceLock::new();
+    DONE.get_or_init(|| {
+        #[cfg(windows)]
+        // SAFETY: plain Win32 call without pointers; winmm ships with Windows.
+        unsafe {
+            win::timeBeginPeriod(1);
+        }
+    });
+}
+
+/// Mark the calling thread as timing-critical (output workers, core loop,
+/// clock sources). Also calls [`init_timing`].
+///
+/// * macOS: QoS class *user-interactive*, which exempts the thread's timers
+///   from coalescing and gives it the performance cores.
+/// * Windows: `THREAD_PRIORITY_HIGHEST` so it is not delayed behind normal
+///   threads (UI, analysis) on a busy machine.
+/// * Linux: unchanged (real-time scheduling needs privileges; normal
+///   priority measured sufficient, see docs/TESTING.md).
+pub fn set_timing_thread() {
+    init_timing();
+    #[cfg(target_vendor = "apple")]
+    // SAFETY: affects only the calling thread; arguments are constants.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
+    #[cfg(windows)]
+    // SAFETY: GetCurrentThread returns a pseudo handle that needs no closing.
+    unsafe {
+        win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_PRIORITY_HIGHEST);
+    }
+}
+
+#[cfg(windows)]
+#[allow(non_snake_case)]
+mod win {
+    pub const THREAD_PRIORITY_HIGHEST: i32 = 2;
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        pub fn timeBeginPeriod(period_ms: u32) -> u32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn GetCurrentThread() -> *mut core::ffi::c_void;
+        pub fn SetThreadPriority(thread: *mut core::ffi::c_void, priority: i32) -> i32;
     }
 }
 
@@ -103,5 +179,35 @@ mod tests {
             worst = worst.max(err);
         }
         assert!(worst < 300_000, "worst wake-up error {worst} ns");
+    }
+
+    #[test]
+    fn long_sleep_is_precise() {
+        // Long sleeps are where macOS coalescing used to add tens of ms.
+        set_timing_thread();
+        let mut worst = 0i64;
+        for _ in 0..5 {
+            let deadline = now_ns() + 120_000_000;
+            sleep_until_precise(deadline, Duration::from_micros(1500));
+            worst = worst.max(now_ns() - deadline);
+        }
+        println!("long sleep worst wake-up error {} µs", worst / 1000);
+        assert!(worst < 500_000, "worst wake-up error {worst} ns");
+    }
+
+    #[test]
+    fn sleep_step_halves_long_waits() {
+        assert_eq!(
+            sleep_step(Duration::from_millis(3)),
+            Duration::from_millis(3)
+        );
+        assert_eq!(
+            sleep_step(Duration::from_millis(100)),
+            Duration::from_millis(50)
+        );
+        assert_eq!(
+            sleep_step(Duration::from_millis(6)),
+            Duration::from_millis(4)
+        );
     }
 }

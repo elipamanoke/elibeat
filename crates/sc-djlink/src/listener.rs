@@ -125,7 +125,11 @@ impl DjLinkListener {
                     threads.push(
                         std::thread::Builder::new()
                             .name(format!("sc-djlink-{port}"))
-                            .spawn(move || recv_loop(sock, tx, stop, stats, filter))
+                            .spawn(move || {
+                                // Receive time stamps are beat times: wake promptly.
+                                sc_time::set_timing_thread();
+                                recv_loop(sock, tx, stop, stats, filter)
+                            })
                             .expect("spawn"),
                     );
                 }

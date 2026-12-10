@@ -318,6 +318,7 @@ fn flush_dmx(sink: &Sink, d: &mut Dmx, buf: &mut Vec<u8>, now: MonoNs) -> std::i
 }
 
 fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: MonoNs) {
+    sc_time::set_timing_thread();
     let latency = (cfg.latency_ms * 1e6) as MonoNs;
     let spin = Duration::from_micros(1000);
     let mut heap: BinaryHeap<Reverse<(MonoNs, u64)>> = BinaryHeap::new();
@@ -351,7 +352,9 @@ fn worker_loop(cfg: OutputConfig, rx: Receiver<Cmd>, sh: Arc<Shared>, max_late: 
             .map(|d| d - now - spin.as_nanos() as i64)
             .unwrap_or(100_000_000)
             .clamp(0, 100_000_000);
-        match rx.recv_timeout(Duration::from_nanos(wait as u64)) {
+        // Block in shrinking steps: an OS wait overshoots (coarse timer tick on
+        // Windows, coalescing on macOS), and the next step corrects it.
+        match rx.recv_timeout(sc_time::sleep_step(Duration::from_nanos(wait as u64))) {
             Ok(Cmd::Send { due, seq, msg }) => {
                 heap.push(Reverse((due, seq)));
                 pending.insert(seq, msg);

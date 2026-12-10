@@ -47,6 +47,7 @@ impl ShowKontrolListener {
         let handle = std::thread::Builder::new()
             .name("sc-tcnet".into())
             .spawn(move || {
+                sc_time::set_timing_thread();
                 let nc = ApplicationConfig {
                     node_type: NodeType::Slave,
                     ..Default::default()

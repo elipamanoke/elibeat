@@ -440,6 +440,7 @@ struct CoreCtx {
 }
 
 fn core_loop(ctx: CoreCtx) {
+    sc_time::set_timing_thread();
     let CoreCtx {
         track_service,
         mut cfg,

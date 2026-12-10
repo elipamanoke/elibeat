@@ -41,6 +41,7 @@ impl Simulator {
         let handle = std::thread::Builder::new()
             .name("sc-djlink-sim".into())
             .spawn(move || {
+                sc_time::set_timing_thread();
                 let t0 = sc_time::now_ns();
                 // (next beat time, beat counter) per player
                 let mut next: Vec<(i64, u32)> = players

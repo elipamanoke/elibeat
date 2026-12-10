@@ -52,6 +52,7 @@ impl PacedSource {
         let handle = std::thread::Builder::new()
             .name("sc-audio-file".into())
             .spawn(move || {
+                sc_time::set_timing_thread();
                 let period_ns = block as f64 / sample_rate as f64 * 1e9;
                 let t0 = sc_time::now_ns();
                 let mut pos = 0usize;
