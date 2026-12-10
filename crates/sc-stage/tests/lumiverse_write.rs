@@ -727,3 +727,21 @@ fn adding_a_slice_with_an_id_the_preset_already_has_is_refused() {
         "{r:?}"
     );
 }
+
+/// Two Lumiverses with the same name: which one was meant cannot be told, so
+/// the slices go into neither.
+#[test]
+fn adding_to_a_name_two_lumiverses_share_is_refused() {
+    let start = LUMI.find("<DmxScreen").unwrap();
+    let line = LUMI[..start].rfind('\n').unwrap() + 1;
+    let end = LUMI[start..].find("</DmxScreen>").unwrap() + start + "</DmxScreen>".len();
+    let end = LUMI[end..].find('\n').unwrap() + end + 1;
+    let two = format!("{}{}{}", &LUMI[..end], &LUMI[line..end], &LUMI[end..]);
+    assert_eq!(two.matches("<DmxScreen name=\"Lumiverse 1\"").count(), 2);
+    let plan = LumiversePlan::strip("L", FIXTURE_UUID, led16(), 1, StripLayout::default(), 97);
+    let r = plan.add_to_lumiverse(&two, "Lumiverse 1");
+    assert!(
+        matches!(r, Err(InjectError::AmbiguousLumiverse(ref n)) if n == "Lumiverse 1"),
+        "{r:?}"
+    );
+}

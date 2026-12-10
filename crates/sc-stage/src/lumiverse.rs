@@ -149,6 +149,10 @@ pub enum InjectError {
     NoSuchLumiverse(String),
     #[error("the preset already has a Lumiverse named '{0}'; rename the plan or remove that one")]
     Duplicate(String),
+    #[error(
+        "the preset has more than one Lumiverse named '{0}'; rename them in Arena so the name says which one is meant"
+    )]
+    AmbiguousLumiverse(String),
     #[error("slice id {0} is already in the preset; leave the id unset so a free one is taken")]
     IdTaken(u64),
 }
@@ -295,6 +299,9 @@ impl LumiversePlan {
         let screen_at = preset_xml
             .find(&needle)
             .ok_or_else(|| InjectError::NoSuchLumiverse(lumiverse_name.to_string()))?;
+        if preset_xml.matches(&needle).count() > 1 {
+            return Err(InjectError::AmbiguousLumiverse(lumiverse_name.to_string()));
+        }
         let screen_end = preset_xml[screen_at..]
             .find("</DmxScreen>")
             .map(|i| screen_at + i)
