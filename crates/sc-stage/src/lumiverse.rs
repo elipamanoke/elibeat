@@ -149,6 +149,8 @@ pub enum InjectError {
     NoSuchLumiverse(String),
     #[error("the preset already has a Lumiverse named '{0}'; rename the plan or remove that one")]
     Duplicate(String),
+    #[error("slice id {0} is already in the preset; leave the id unset so a free one is taken")]
+    IdTaken(u64),
 }
 
 impl LumiversePlan {
@@ -311,11 +313,16 @@ impl LumiversePlan {
             .collect();
 
         // Ids continue after the file's own, so they stay in Arena's range and
-        // cannot collide with anything already in it.
-        let next_id = max_unique_id(preset_xml) + 1;
+        // cannot collide with anything already in it. An id the plan brings
+        // itself is checked against the file and against the plan.
+        let mut taken = unique_ids(preset_xml);
+        let next_id = taken.iter().max().copied().unwrap_or(0) + 1;
         let mut body = String::new();
         for (n, f) in self.fixtures.iter().enumerate() {
             let id = f.unique_id.unwrap_or(next_id + n as u64);
+            if !taken.insert(id) {
+                return Err(InjectError::IdTaken(id));
+            }
             body.push_str(&self.fixture_xml(&format!("{indent}\t"), id, n, f));
         }
 
@@ -712,18 +719,19 @@ pub fn is_uuid_v4(s: &str) -> bool {
 }
 
 /// Highest `uniqueId` in the file, so generated ones continue after it.
-fn max_unique_id(xml: &str) -> u64 {
-    let mut max = 0;
+/// Every `uniqueId` value in the file.
+fn unique_ids(xml: &str) -> std::collections::BTreeSet<u64> {
+    let mut ids = std::collections::BTreeSet::new();
     let mut rest = xml;
     while let Some(i) = rest.find("uniqueId=\"") {
         rest = &rest[i + 10..];
         let end = rest.find('"').unwrap_or(0);
         if let Ok(v) = rest[..end].parse::<u64>() {
-            max = max.max(v);
+            ids.insert(v);
         }
         rest = &rest[end..];
     }
-    max
+    ids
 }
 
 fn xml_escape(s: &str) -> String {

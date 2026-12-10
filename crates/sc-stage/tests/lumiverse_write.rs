@@ -702,3 +702,28 @@ fn adding_to_a_lumiverse_that_is_not_there_is_an_error_with_instructions() {
     assert!(matches!(err, InjectError::NoSuchLumiverse(_)));
     assert!(err.to_string().contains("create it in Arena first"));
 }
+
+/// The doc of `add_to_lumiverse` says the slice ids it writes are checked.
+/// A plan that brings its own id (one read back from a file, say) must not
+/// write a second slice with an id the preset already has.
+#[test]
+fn adding_a_slice_with_an_id_the_preset_already_has_is_refused() {
+    let mut plan = LumiversePlan::strip(
+        "ignored",
+        FIXTURE_UUID,
+        led16(),
+        1,
+        StripLayout {
+            origin_y: 1100.0,
+            ..Default::default()
+        },
+        97,
+    );
+    plan.fixtures[0].unique_id = Some(1_763_833_319_832);
+    assert!(LUMI.contains("uniqueId=\"1763833319832\""));
+    let r = plan.add_to_lumiverse(LUMI, "Lumiverse 1");
+    assert!(
+        matches!(r, Err(InjectError::IdTaken(1_763_833_319_832))),
+        "{r:?}"
+    );
+}
