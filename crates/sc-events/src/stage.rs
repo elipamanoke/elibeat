@@ -150,8 +150,19 @@ pub struct StageGenerator {
     pub last_frame: Frame,
 }
 
+/// Beat position at `now`, counted so that a bar starts on every multiple of
+/// `beats_per_bar`. The clock's `beat_position` runs on from its start; where
+/// its bars begin is the bar offset, which DJ Link and "align downbeat" move.
+/// The player divides by the bar length, so it gets the position from the
+/// clock's downbeat, not from its start.
 fn beats_now(s: &ClockSnapshot, now: MonoNs) -> f64 {
-    s.beat_position + (now - s.at_ns) as f64 * s.bpm / 60e9
+    bar_aligned(s, s.beat_position + (now - s.at_ns) as f64 * s.bpm / 60e9)
+}
+
+fn bar_aligned(s: &ClockSnapshot, beats: f64) -> f64 {
+    let bpb = s.beats_per_bar.max(1) as i64;
+    let offset = (s.beat_number - s.beat_in_bar as i64).rem_euclid(bpb);
+    beats - offset as f64
 }
 
 fn running(s: &ClockSnapshot) -> bool {
@@ -180,7 +191,7 @@ impl StageGenerator {
         let b = if running(s) {
             beats_now(s, now)
         } else {
-            self.last_beats.unwrap_or(s.beat_position)
+            self.last_beats.unwrap_or(bar_aligned(s, s.beat_position))
         };
         self.player.go(cue, b, s.beats_per_bar.max(1) as f64)
     }
@@ -201,7 +212,7 @@ impl StageGenerator {
             self.last_beats = Some(b);
             b
         } else {
-            self.last_beats.unwrap_or(s.beat_position)
+            self.last_beats.unwrap_or(bar_aligned(s, s.beat_position))
         };
         for ev in events {
             self.energy.on_event(ev, beats);

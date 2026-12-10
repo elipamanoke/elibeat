@@ -274,3 +274,32 @@ fn the_energy_fader_overrides_the_analyser() {
         .count();
     assert_eq!(lit, 1, "fader at zero: one bar of four");
 }
+
+/// The clock's downbeat is not always at a multiple of four beats: DJ Link and
+/// "align downbeat" move only the bar offset. A cue on the next bar must land
+/// on the bar the clock reports, not on `beat_position / 4`.
+#[test]
+fn a_next_bar_cue_lands_on_the_clocks_downbeat_not_on_a_multiple_of_four() {
+    let mut g = generator();
+    let mut show = g.player.show.clone();
+    show.cue_list.cues[0].go = Go::NextBar;
+    g.player = sc_stage::Player::new(show);
+    // Beat 1.5, and the clock says beat 1 starts a bar: bars begin at 1, 5, 9.
+    let mut s = clock(0, SyncStatus::Locked);
+    s.beat_position = 1.5;
+    s.beat_number = 1;
+    s.beat_in_bar = 0;
+    s.bar_number = 0;
+    let at = |beat: f64| ((beat - 1.5) * BEAT as f64) as MonoNs;
+    let mut out = Vec::new();
+    g.tick(&s, &[], at(1.5), &mut out);
+    assert!(g.go("D", &s, at(1.5)));
+    g.tick(&s, &[], at(4.1), &mut out);
+    assert_eq!(
+        g.player.current(),
+        None,
+        "beat 4.1 is the last beat of the bar that started at 1"
+    );
+    g.tick(&s, &[], at(5.1), &mut out);
+    assert_eq!(g.player.current(), Some("D"), "the bar starts at beat 5");
+}
