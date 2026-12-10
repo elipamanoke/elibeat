@@ -12,6 +12,7 @@
 
 use crate::advanced_output::AdvancedOutput;
 use crate::model::{Rect, Slice};
+use crate::room::{FixtureLine, Placement, Room, Vec3};
 use serde::{Deserialize, Serialize};
 
 /// Stable handle for one addressable place on stage.
@@ -45,10 +46,13 @@ pub struct Element {
     /// What to show in the UI, e.g. `links / Slice 1`.
     pub label: String,
     pub kind: ElementKind,
-    /// Position in stage space. For slices this is the composition canvas
-    /// region; fixtures are placed in the same coordinates so both can be
-    /// swept together.
+    /// The slice's region of the composition canvas, in pixels. Says which
+    /// pixels it shows, not where it hangs; empty for a fixture.
     pub bounds: Rect,
+    /// Where it is in the room, in metres. Orderings prefer this over
+    /// [`Self::bounds`] whenever it is set.
+    #[serde(default)]
+    pub placement: Placement,
     /// Signal-chain delay of this element in ms. An LED processor and a
     /// projector do not arrive together, so a step aimed at this element is
     /// fired earlier by this much to make a sweep look straight in the room.
@@ -74,9 +78,39 @@ impl Element {
                 warped: s.is_warped(),
             },
             bounds: s.canvas_bounds(),
+            placement: Placement::Unplaced,
             latency_ms: 0.0,
             enabled: s.enabled,
         }
+    }
+
+    /// A lamp at a point in the room.
+    pub fn fixture(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        at: Vec3,
+        universe: u16,
+        address: u16,
+        channels: u16,
+    ) -> Self {
+        Element {
+            id: id.into(),
+            label: label.into(),
+            kind: ElementKind::Fixture {
+                universe,
+                address,
+                channels,
+            },
+            bounds: Rect::default(),
+            placement: Placement::Point { at },
+            latency_ms: 0.0,
+            enabled: true,
+        }
+    }
+
+    /// Mid-point in the room, if it has been placed.
+    pub fn room_center(&self) -> Option<Vec3> {
+        self.placement.center()
     }
 
     pub fn is_physical(&self) -> bool {
@@ -144,14 +178,28 @@ impl Selector {
 }
 
 /// The order a sweep walks a group in.
+///
+/// The first four use room coordinates where an element is placed and fall
+/// back to its canvas region otherwise, so a group of slices works before
+/// anyone has measured the room and a mixed group of slices and lamps works
+/// after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GroupOrder {
+    /// Across the room: `x` ascending.
     #[default]
     LeftToRight,
     RightToLeft,
+    /// Height: top first. Canvas fallback reads the picture top down.
     TopToBottom,
     BottomToTop,
+    /// Into the depth of the room: stage end first. Room placement only.
+    FrontToBack,
+    BackToFront,
+    /// Around the group's own centre, counted from the stage direction. This
+    /// is what a pillar or a ring of lamps needs; combine with
+    /// [`Group::cyclic`] so a sweep closes without a gap.
+    Around,
     /// Keep the order the Advanced Output file lists them in.
     FileOrder,
 }
@@ -193,6 +241,10 @@ impl Group {
 pub struct StageMap {
     /// Composition canvas the slice coordinates live in.
     pub canvas: Option<(f64, f64)>,
+    /// The venue, measured once. Without it, orderings fall back to canvas
+    /// coordinates and lamps cannot be placed.
+    #[serde(default)]
+    pub room: Option<Room>,
     pub elements: Vec<Element>,
     pub groups: Vec<Group>,
     /// Name of the Advanced Output preset this was read from, for the UI.
@@ -215,10 +267,53 @@ impl StageMap {
         }
         StageMap {
             canvas: ao.canvas,
+            room: None,
             elements,
             groups: Vec::new(),
             source: ao.preset_name.clone(),
         }
+    }
+
+    /// Add a row of lamps, placed and patched in one go. Ids are
+    /// `<line name>#<n>`, so re-adding the same line replaces nothing and
+    /// stays recognisable in a profile.
+    pub fn add_fixture_line(&mut self, line: &FixtureLine) -> Vec<ElementId> {
+        let mut ids = Vec::new();
+        for (i, (at, universe, address)) in line.positions().into_iter().enumerate() {
+            let id = format!("{}#{}", line.name, i + 1);
+            let label = format!("{} {}", line.name, i + 1);
+            self.elements.push(Element::fixture(
+                id.clone(),
+                label,
+                at,
+                universe,
+                address,
+                line.channels,
+            ));
+            ids.push(id);
+        }
+        ids
+    }
+
+    /// Put an element somewhere in the room. For a slice this is the step that
+    /// turns "which pixels" into "which wall", including the height of its
+    /// lower and upper edge.
+    pub fn place(&mut self, id: &str, placement: Placement) -> bool {
+        match self.elements.iter_mut().find(|e| e.id == id) {
+            Some(e) => {
+                e.placement = placement;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Elements that have no place in the room yet. The UI's to-do list.
+    pub fn unplaced(&self) -> Vec<&Element> {
+        self.elements
+            .iter()
+            .filter(|e| !e.placement.is_placed())
+            .collect()
     }
 
     pub fn element(&self, id: &str) -> Option<&Element> {
@@ -238,17 +333,17 @@ impl StageMap {
             .collect();
         match group.order {
             GroupOrder::FileOrder => {}
-            GroupOrder::LeftToRight => {
-                m.sort_by(|a, b| cmp(a.bounds.center().x, b.bounds.center().x))
-            }
-            GroupOrder::RightToLeft => {
-                m.sort_by(|a, b| cmp(b.bounds.center().x, a.bounds.center().x))
-            }
-            GroupOrder::TopToBottom => {
-                m.sort_by(|a, b| cmp(a.bounds.center().y, b.bounds.center().y))
-            }
-            GroupOrder::BottomToTop => {
-                m.sort_by(|a, b| cmp(b.bounds.center().y, a.bounds.center().y))
+            GroupOrder::LeftToRight => m.sort_by(|a, b| cmp(across(a), across(b))),
+            GroupOrder::RightToLeft => m.sort_by(|a, b| cmp(across(b), across(a))),
+            // Room height counts upwards, canvas y downwards, so "top first"
+            // is descending z but ascending canvas y.
+            GroupOrder::TopToBottom => m.sort_by(|a, b| cmp(height_desc(a), height_desc(b))),
+            GroupOrder::BottomToTop => m.sort_by(|a, b| cmp(height_desc(b), height_desc(a))),
+            GroupOrder::FrontToBack => m.sort_by(|a, b| cmp(depth(a), depth(b))),
+            GroupOrder::BackToFront => m.sort_by(|a, b| cmp(depth(b), depth(a))),
+            GroupOrder::Around => {
+                let (cx, cy) = centroid(&m);
+                m.sort_by(|a, b| cmp(angle(a, cx, cy), angle(b, cx, cy)));
             }
         }
         m
@@ -324,4 +419,60 @@ impl StageMap {
 
 fn cmp(a: f64, b: f64) -> std::cmp::Ordering {
     a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
+}
+
+/// Position across the room, from the placement if there is one, else from the
+/// canvas region.
+fn across(e: &Element) -> f64 {
+    match e.room_center() {
+        Some(p) => p.x,
+        None => e.bounds.center().x,
+    }
+}
+
+/// Sort key for "top first": descending height in the room, or the canvas y,
+/// which already grows downwards.
+fn height_desc(e: &Element) -> f64 {
+    match e.room_center() {
+        Some(p) => -p.z,
+        None => e.bounds.center().y,
+    }
+}
+
+/// Depth into the room. Unplaced elements sort first, they have no depth.
+fn depth(e: &Element) -> f64 {
+    e.room_center().map(|p| p.y).unwrap_or(f64::MIN)
+}
+
+fn centroid(m: &[&Element]) -> (f64, f64) {
+    let placed: Vec<Vec3> = m.iter().filter_map(|e| e.room_center()).collect();
+    if placed.is_empty() {
+        let n = m.len().max(1) as f64;
+        let x = m.iter().map(|e| e.bounds.center().x).sum::<f64>() / n;
+        let y = m.iter().map(|e| e.bounds.center().y).sum::<f64>() / n;
+        return (x, y);
+    }
+    let n = placed.len() as f64;
+    (
+        placed.iter().map(|p| p.x).sum::<f64>() / n,
+        placed.iter().map(|p| p.y).sum::<f64>() / n,
+    )
+}
+
+/// Angle around the group's centre, 0 towards the stage, growing clockwise as
+/// seen from above, so a ring is walked in one consistent direction.
+fn angle(e: &Element, cx: f64, cy: f64) -> f64 {
+    let (x, y) = match e.room_center() {
+        Some(p) => (p.x, p.y),
+        None => {
+            let c = e.bounds.center();
+            (c.x, c.y)
+        }
+    };
+    let a = (x - cx).atan2(-(y - cy));
+    if a < 0.0 {
+        a + std::f64::consts::TAU
+    } else {
+        a
+    }
 }

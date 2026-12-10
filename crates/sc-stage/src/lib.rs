@@ -12,8 +12,12 @@
 //! * [`stage`] turns slices (and hand-placed fixtures) into addressable
 //!   elements and names parts of the stage with selectors that survive a
 //!   rebuilt rig.
+//! * [`room`] places those elements in the venue: room dimensions, lamps at
+//!   xyz, surfaces with a lower and an upper edge.
 //! * [`pattern`] holds chases in musical time, resolved against whatever rig
 //!   is standing tonight.
+//! * [`profile`] saves a whole setup so an event series can reuse it, matching
+//!   by screen and label because Resolume renumbers ids on every rebuild.
 //!
 //! What is deliberately *not* here: which layer or clip is visible in a slice.
 //! The file does not say, and guessing it would be an invented interface. A
@@ -24,9 +28,13 @@
 pub mod advanced_output;
 pub mod model;
 pub mod pattern;
+pub mod profile;
+pub mod room;
 pub mod stage;
 
 pub use advanced_output::AdvancedOutput;
 pub use model::{OutputDevice, OutputDeviceKind, Point, Quad, Rect, Screen, Slice, Warp};
 pub use pattern::{ActiveElement, Direction, Pattern, Step, StepUnit, Target};
+pub use profile::{ApplyReport, ElementKey, PlacedElement, StageProfile};
+pub use room::{FixtureLine, Placement, Point2, Room, Vec3, Wall};
 pub use stage::{Element, ElementId, ElementKind, Group, GroupOrder, Selector, StageMap};

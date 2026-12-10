@@ -9,7 +9,5 @@ description = "Stage model: Resolume Advanced Output slices, named groups, step 
 [dependencies]
 quick-xml = { workspace = true }
 serde = { workspace = true }
-thiserror = { workspace = true }
-
-[dev-dependencies]
 serde_json = { workspace = true }
+thiserror = { workspace = true }

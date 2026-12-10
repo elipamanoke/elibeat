@@ -113,8 +113,14 @@ the file format and why there is no API for it.
 | Pattern generators (sweep, pulse, alternate, mirror) | ✅ | built from a group's current members | – |
 | Direction forward / backward / ping-pong, live speed multiplier, live delay | ✅ | | – |
 | Per-element latency pre-compensation (lead time per slice) | ✅ | pattern delay plus the element's own signal-chain delay | no |
-| Lighting fixtures as stage elements (same patterns as slices) | 🟡 | data model and DMX address carried; no importer yet, fixtures have to be placed by hand | no |
-| Fixture import (MVR/GDTF, console patch export) | ❌ | | – |
+| Room model (width/depth/height in metres, walls, xyz placement) | ✅ | right-handed, z upwards from the floor | – |
+| Slice placement with lower and upper edge height | ✅ | canvas region stays separate: it says which pixels, not where it hangs | – |
+| Lighting fixtures as stage elements (same patterns as slices) | ✅ | placed at xyz with universe/address/channels; one group can hold walls and lamps | no |
+| Fixture lines (a row on a truss, evenly spaced, consecutively patched) | ✅ | rolls into the next universe rather than splitting a fixture | no |
+| Room-aware orderings (across, depth, height, around a centre) | ✅ | falls back to canvas coordinates where nothing is placed yet | – |
+| Cyclic groups (360° pillar, ring of lamps) | ✅ | ordered by angle; a sweep closes without a gap | – |
+| Stage profiles for an event series (save and reload a setup) | ✅ | reattaches by id, then label, then screen name, because Resolume renumbers ids on every rebuild; lamps are owned by the profile; unmatched entries are reported, not dropped | – |
+| Fixture import/export (MVR, which MagicQ and other visualisers read) | ❌ | the exchange format is settled, the importer is not written | – |
 | Looks (per-slice content placement, StageFlow-style) | ❌ | needs the render side, i.e. the Resolume plugin | – |
 | Stage tab in the desktop app (slice map, grouping, step grid) | ❌ | | – |
 | Driving patterns from the clock into outputs | ❌ | engine wiring still to come | – |
