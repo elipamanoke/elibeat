@@ -571,7 +571,7 @@ fn core_loop(ctx: CoreCtx) {
         .dmx_beat_output
         .as_ref()
         .map(|o| DmxBeatChannels::new(o.clone(), g.dmx_beat_channel.unwrap_or(1)));
-    let mut stage_gen = build_stage(&cfg.stage);
+    let mut stage_gen = build_stage(&cfg.stage, &cfg.outputs);
     #[cfg(feature = "tcnet")]
     let mut sk_view = ShowKontrolView {
         enabled: cfg.showkontrol.enabled,
@@ -756,7 +756,13 @@ fn core_loop(ctx: CoreCtx) {
                 }
                 Ok(Command::SetStage(st)) => {
                     let st = *st;
-                    stage_gen = build_stage(&st);
+                    // The outputs hold and refresh what the old show sent
+                    // last; take it dark before the new one (or none) takes
+                    // over, so a switched-off show leaves no lamp lit.
+                    if let Some(g) = &stage_gen {
+                        g.blackout(now, &mut sched);
+                    }
+                    stage_gen = build_stage(&st, &cfg.outputs);
                     log.info(
                         "stage",
                         format!(
@@ -1154,16 +1160,26 @@ fn core_loop(ctx: CoreCtx) {
 }
 
 /// The stage generator for these settings, or none while the show is off.
-fn build_stage(st: &crate::config::StageSettings) -> Option<StageGenerator> {
+fn build_stage(
+    st: &crate::config::StageSettings,
+    outputs: &[sc_output::OutputConfig],
+) -> Option<StageGenerator> {
     if !st.enabled {
         return None;
     }
+    let targets = st.outputs();
+    let latency_ms = outputs
+        .iter()
+        .filter(|o| targets.contains(&o.id.as_str()))
+        .map(|o| o.latency_ms)
+        .fold(0.0, f64::max);
     let mut g = StageGenerator::new(
         st.map.clone(),
         st.show.clone(),
         StageOutputs {
             dmx: st.dmx_outputs.clone(),
             slices: st.slice_output.clone().map(|o| (o, st.slice_osc.clone())),
+            latency_ms,
         },
     );
     if let Some(r) = st.rate_hz {

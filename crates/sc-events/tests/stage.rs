@@ -92,6 +92,7 @@ fn generator() -> StageGenerator {
                     ..Default::default()
                 },
             )),
+            latency_ms: 0.0,
         },
     )
 }
@@ -273,4 +274,85 @@ fn the_energy_fader_overrides_the_analyser() {
         .filter(|(_, v)| v.iter().any(|&x| x > 0))
         .count();
     assert_eq!(lit, 1, "fader at zero: one bar of four");
+}
+
+/// The clock's downbeat is not always at a multiple of four beats: DJ Link and
+/// "align downbeat" move only the bar offset. A cue on the next bar must land
+/// on the bar the clock reports, not on `beat_position / 4`.
+#[test]
+fn a_next_bar_cue_lands_on_the_clocks_downbeat_not_on_a_multiple_of_four() {
+    let mut g = generator();
+    let mut show = g.player.show.clone();
+    show.cue_list.cues[0].go = Go::NextBar;
+    g.player = sc_stage::Player::new(show);
+    // Beat 1.5, and the clock says beat 1 starts a bar: bars begin at 1, 5, 9.
+    let mut s = clock(0, SyncStatus::Locked);
+    s.beat_position = 1.5;
+    s.beat_number = 1;
+    s.beat_in_bar = 0;
+    s.bar_number = 0;
+    let at = |beat: f64| ((beat - 1.5) * BEAT as f64) as MonoNs;
+    let mut out = Vec::new();
+    g.tick(&s, &[], at(1.5), &mut out);
+    assert!(g.go("D", &s, at(1.5)));
+    g.tick(&s, &[], at(4.1), &mut out);
+    assert_eq!(
+        g.player.current(),
+        None,
+        "beat 4.1 is the last beat of the bar that started at 1"
+    );
+    g.tick(&s, &[], at(5.1), &mut out);
+    assert_eq!(g.player.current(), Some("D"), "the bar starts at beat 5");
+}
+
+/// With 100 ms to compensate, a tick 50 ms before beat 4 already carries the
+/// frame of beat 4 and is due when beat 4 is 50 ms old: the output sends it
+/// 100 ms early, so the lamps change on the beat.
+#[test]
+fn frames_are_computed_and_due_one_output_latency_ahead() {
+    let mut g = generator();
+    g.outputs.latency_ms = 100.0;
+    let s = clock(0, SyncStatus::Locked);
+    let mut out = Vec::new();
+    g.tick(&s, &[MusicalEvent::Drop], 0, &mut out);
+    // The drop cue lands on beat 1; the pulse is on at even beats.
+    out.clear();
+    let now = 4 * BEAT - 50_000_000;
+    g.tick(&s, &[], now, &mut out);
+    assert!(!out.is_empty());
+    assert!(out.iter().all(|m| m.due_ns == now + 100_000_000));
+    let d = dmx(&out);
+    assert!(
+        !d.is_empty() && d.iter().all(|(_, v)| v.iter().any(|&x| x > 0)),
+        "beat 4 is on: the frame is the one for 50 ms after the beat"
+    );
+}
+
+/// A clock stopped and started again by a tapped or typed tempo begins at
+/// beat 0 (`MasterClock::start`). The energy must follow the music after
+/// that, not freeze until the old position comes round again.
+#[test]
+fn energy_follows_the_music_after_the_clock_restarts_at_beat_zero() {
+    let mut e = EnergyFollower::default();
+    for i in 0..=600 {
+        e.on_event(
+            &MusicalEvent::Onset {
+                kind: OnsetKind::Kick,
+                strength: 1.0,
+            },
+            i as f64,
+        );
+        e.update(i as f64);
+    }
+    assert!(e.value() > 0.95);
+    // Restart at beat 0 into a break without kicks.
+    e.on_event(&MusicalEvent::BreakStart, 0.0);
+    let mut v = 0.0;
+    for i in 0..32 {
+        v = e.update(i as f64);
+    }
+    assert!(
+        (v - 0.3).abs() < 0.02,
+        "a kickless break after the restart settles at 0.3: {v}"
+    );
 }

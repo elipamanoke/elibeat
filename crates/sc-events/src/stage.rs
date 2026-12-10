@@ -75,8 +75,26 @@ impl EnergyFollower {
             MusicalEvent::Onset {
                 kind: OnsetKind::Kick,
                 ..
-            } => self.kicks.push_back(beats),
+            } => {
+                self.follow(beats);
+                self.kicks.push_back(beats);
+            }
             _ => {}
+        }
+    }
+
+    /// The clock went back (a restart at beat 0 after a stop, a downbeat
+    /// moved): move the counted kicks with it, so they keep their distance to
+    /// now and leave the window when they should.
+    fn follow(&mut self, beats: f64) {
+        if let Some(l) = self.last
+            && beats < l
+        {
+            let back = l - beats;
+            for k in &mut self.kicks {
+                *k -= back;
+            }
+            self.last = Some(beats);
         }
     }
 
@@ -100,6 +118,7 @@ impl EnergyFollower {
 
     /// Move the value to `beats` and return it.
     pub fn update(&mut self, beats: f64) -> f32 {
+        self.follow(beats);
         let target = self.target(beats);
         let dt = match self.last {
             Some(l) if beats > l => beats - l,
@@ -130,6 +149,12 @@ pub struct StageOutputs {
     pub dmx: BTreeMap<u16, String>,
     /// OSC output and address template for the video slices.
     pub slices: Option<(String, SliceOsc)>,
+    /// The largest latency compensation of the outputs above, ms. An output
+    /// sends each message this much before its due time, so frames are
+    /// computed for `now + latency_ms` and due then: every output, sending
+    /// early by its own latency, delivers its frame on time, and none is
+    /// handed a message that is already late.
+    pub latency_ms: f64,
 }
 
 /// Plays a stage show on the master clock.
@@ -150,8 +175,19 @@ pub struct StageGenerator {
     pub last_frame: Frame,
 }
 
+/// Beat position at `now`, counted so that a bar starts on every multiple of
+/// `beats_per_bar`. The clock's `beat_position` runs on from its start; where
+/// its bars begin is the bar offset, which DJ Link and "align downbeat" move.
+/// The player divides by the bar length, so it gets the position from the
+/// clock's downbeat, not from its start.
 fn beats_now(s: &ClockSnapshot, now: MonoNs) -> f64 {
-    s.beat_position + (now - s.at_ns) as f64 * s.bpm / 60e9
+    bar_aligned(s, s.beat_position + (now - s.at_ns) as f64 * s.bpm / 60e9)
+}
+
+fn bar_aligned(s: &ClockSnapshot, beats: f64) -> f64 {
+    let bpb = s.beats_per_bar.max(1) as i64;
+    let offset = (s.beat_number - s.beat_in_bar as i64).rem_euclid(bpb);
+    beats - offset as f64
 }
 
 fn running(s: &ClockSnapshot) -> bool {
@@ -180,9 +216,18 @@ impl StageGenerator {
         let b = if running(s) {
             beats_now(s, now)
         } else {
-            self.last_beats.unwrap_or(s.beat_position)
+            self.last_beats.unwrap_or(bar_aligned(s, s.beat_position))
         };
         self.player.go(cue, b, s.beats_per_bar.max(1) as f64)
+    }
+
+    /// Everything this show drives, dark: every lamp at zero, every slice at
+    /// 0. Send it when the show is switched off or replaced; outputs keep and
+    /// refresh what they were sent last, so without it the lamps would stay
+    /// on the show's last frame.
+    pub fn blackout(&self, now: MonoNs, out: &mut Vec<Scheduled>) {
+        let due = now + (self.outputs.latency_ms.max(0.0) * 1e6) as MonoNs;
+        self.send(&Frame::default(), due, true, out);
     }
 
     pub fn tick(
@@ -193,15 +238,16 @@ impl StageGenerator {
         out: &mut Vec<Scheduled>,
     ) {
         let bpb = s.beats_per_bar.max(1) as f64;
+        let due = now + (self.outputs.latency_ms.max(0.0) * 1e6) as MonoNs;
         // While the clock stands, the show holds at the last position it ran
         // at: a stopped deck must not black out the room. Extrapolating a
         // stopped snapshot would keep the chase running on its old tempo.
         let beats = if running(s) {
-            let b = beats_now(s, now);
+            let b = beats_now(s, due);
             self.last_beats = Some(b);
             b
         } else {
-            self.last_beats.unwrap_or(s.beat_position)
+            self.last_beats.unwrap_or(bar_aligned(s, s.beat_position))
         };
         for ev in events {
             self.energy.on_event(ev, beats);
@@ -229,10 +275,31 @@ impl StageGenerator {
         let energy = self.energy_override.unwrap_or(energy);
         let frame = self.player.frame(beats, bpb, s.bpm, energy, &self.map);
 
+        let full = now - self.last_full >= 1_000_000_000;
+        if full {
+            self.last_full = now;
+        }
+        let changed = self.send(&frame, due, full, out);
+        for (addr, v) in changed {
+            self.sent_slices.insert(addr, v);
+        }
+        self.last_frame = frame;
+    }
+
+    /// Queue `frame` for the outputs, due at `due`: one DMX message per
+    /// universe, and the slices that differ from what was last sent (all of
+    /// them when `full`). Returns the slices it queued.
+    fn send(
+        &self,
+        frame: &Frame,
+        due: MonoNs,
+        full: bool,
+        out: &mut Vec<Scheduled>,
+    ) -> Vec<(String, f32)> {
         // One message per universe, so each frame leaves as one packet and
         // every fixture in it changes together.
         let mut per_universe: BTreeMap<u16, Vec<DmxRun>> = BTreeMap::new();
-        for w in render_dmx(&frame, &self.map).writes {
+        for w in render_dmx(frame, &self.map).writes {
             per_universe.entry(w.universe).or_default().push(DmxRun {
                 channel: w.channel,
                 values: w.values,
@@ -242,36 +309,32 @@ impl StageGenerator {
             if let Some(output) = self.outputs.dmx.get(&universe) {
                 out.push(Scheduled {
                     output: output.clone(),
-                    due_ns: now,
+                    due_ns: due,
                     msg: OutMsg::DmxRuns { runs },
                     rule_id: "stage".into(),
                 });
             }
         }
-
+        let mut sent = Vec::new();
         if let Some((output, cfg)) = &self.outputs.slices {
             // OSC only on change, plus a full refresh once a second so a
             // receiver that started late catches up.
-            let full = now - self.last_full >= 1_000_000_000;
-            if full {
-                self.last_full = now;
-            }
-            for (addr, v) in render_slices(&frame, &self.map, cfg) {
+            for (addr, v) in render_slices(frame, &self.map, cfg) {
                 if !full && self.sent_slices.get(&addr) == Some(&v) {
                     continue;
                 }
-                self.sent_slices.insert(addr.clone(), v);
                 out.push(Scheduled {
                     output: output.clone(),
-                    due_ns: now,
+                    due_ns: due,
                     msg: OutMsg::Osc {
-                        address: addr,
+                        address: addr.clone(),
                         args: vec![OscArg::Float(v)],
                     },
                     rule_id: "stage".into(),
                 });
+                sent.push((addr, v));
             }
         }
-        self.last_frame = frame;
+        sent
     }
 }

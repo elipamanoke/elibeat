@@ -341,3 +341,134 @@ fn a_show_survives_json() {
     let back: StageShow = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
     assert_eq!(back, s);
 }
+
+/// A density rule thins its own layer. It must not take back an element that
+/// an earlier layer lit at the same level.
+#[test]
+fn a_thinned_layer_leaves_an_equal_layer_underneath_alone() {
+    let m = stage();
+    let mut s = show(&m);
+    s.looks.push(Look {
+        id: "zwei".into(),
+        name: "zwei".into(),
+        layers: vec![
+            LookLayer {
+                colour: Rgb(255, 0, 0),
+                ..LookLayer::new("pulse")
+            },
+            LookLayer {
+                colour: Rgb(0, 0, 255),
+                density: Some(Density {
+                    at_low: 0.25,
+                    at_high: 0.25,
+                }),
+                ..LookLayer::new("pulse")
+            },
+        ],
+    });
+    s.cue_list.cues.push(Cue {
+        id: "Z".into(),
+        name: "Z".into(),
+        look: "zwei".into(),
+        go: Go::Now,
+    });
+    let mut p = Player::new(s);
+    assert!(p.go("Z", 0.0, 4.0));
+    p.advance(0.0, 4.0);
+    let f = p.frame(0.1, 4.0, 128.0, 0.0, &m);
+    for n in 0..4 {
+        assert_eq!(
+            f.level(&lamp(&m, n)),
+            1.0,
+            "bar {n}: the red layer has no density and lights every bar"
+        );
+    }
+}
+
+/// A clock stopped and started again by a tapped or typed tempo begins at
+/// beat 0. A cue waiting for the next bar takes the next bar of the new
+/// count, not the bar it was waiting for in the old one.
+#[test]
+fn a_waiting_cue_takes_the_next_bar_after_the_clock_restarts() {
+    let m = stage();
+    let mut p = Player::new(show(&m));
+    p.advance(600.5, 4.0);
+    assert!(p.go("A", 600.5, 4.0));
+    // Restart at beat 0 before beat 604 came.
+    let mut b = 0.0;
+    while b < 8.0 && p.current().is_none() {
+        p.advance(b, 4.0);
+        b += 0.25;
+    }
+    assert_eq!(
+        p.current(),
+        Some("A"),
+        "landed within two bars of the restart"
+    );
+}
+
+/// After such a restart the list goes on stepping at every phrase of the new
+/// count instead of waiting for the phrase it had reached before.
+#[test]
+fn the_list_keeps_stepping_after_the_clock_restarts() {
+    let m = stage();
+    let mut s = show(&m);
+    s.cue_list.advance_every_bars = Some(8);
+    let mut p = Player::new(s);
+    let mut b = 0.0;
+    while b < 600.0 {
+        p.advance(b, 4.0);
+        b += 0.25;
+    }
+    let before = p.current().map(str::to_string);
+    let mut seen = vec![before.clone()];
+    let mut b = 0.0;
+    while b < 72.0 {
+        p.advance(b, 4.0);
+        let c = p.current().map(str::to_string);
+        if seen.last() != Some(&c) {
+            seen.push(c);
+        }
+        b += 0.25;
+    }
+    assert_eq!(
+        seen.len(),
+        3,
+        "two steps, at beats 32 and 64 of the new count: {seen:?}"
+    );
+}
+
+/// `{index}` is the slice's position among all video slices in file order,
+/// as documented on `SliceOsc`, also when some are left out: a slice keeps
+/// its address when another one is switched off or is not physical.
+#[test]
+fn a_slice_keeps_its_index_when_others_are_left_out() {
+    let mut m = stage();
+    let slices: Vec<usize> = m
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e.kind, ElementKind::VideoSlice { .. }))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(slices.len() >= 3);
+    m.elements[slices[0]].enabled = false;
+    if let ElementKind::VideoSlice { physical, .. } = &mut m.elements[slices[1]].kind {
+        *physical = false;
+    }
+    for i in &slices[2..] {
+        if let ElementKind::VideoSlice { physical, .. } = &mut m.elements[*i].kind {
+            *physical = true;
+        }
+    }
+    let out = render_slices(
+        &sc_stage::Frame::default(),
+        &m,
+        &SliceOsc {
+            address: "/eli/{index}".into(),
+            physical_only: true,
+        },
+    );
+    let want: Vec<String> = (3..=slices.len()).map(|n| format!("/eli/{n}")).collect();
+    assert_eq!(out.into_iter().map(|o| o.0).collect::<Vec<_>>(), want);
+}

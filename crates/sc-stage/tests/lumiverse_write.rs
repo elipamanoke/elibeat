@@ -702,3 +702,46 @@ fn adding_to_a_lumiverse_that_is_not_there_is_an_error_with_instructions() {
     assert!(matches!(err, InjectError::NoSuchLumiverse(_)));
     assert!(err.to_string().contains("create it in Arena first"));
 }
+
+/// The doc of `add_to_lumiverse` says the slice ids it writes are checked.
+/// A plan that brings its own id (one read back from a file, say) must not
+/// write a second slice with an id the preset already has.
+#[test]
+fn adding_a_slice_with_an_id_the_preset_already_has_is_refused() {
+    let mut plan = LumiversePlan::strip(
+        "ignored",
+        FIXTURE_UUID,
+        led16(),
+        1,
+        StripLayout {
+            origin_y: 1100.0,
+            ..Default::default()
+        },
+        97,
+    );
+    plan.fixtures[0].unique_id = Some(1_763_833_319_832);
+    assert!(LUMI.contains("uniqueId=\"1763833319832\""));
+    let r = plan.add_to_lumiverse(LUMI, "Lumiverse 1");
+    assert!(
+        matches!(r, Err(InjectError::IdTaken(1_763_833_319_832))),
+        "{r:?}"
+    );
+}
+
+/// Two Lumiverses with the same name: which one was meant cannot be told, so
+/// the slices go into neither.
+#[test]
+fn adding_to_a_name_two_lumiverses_share_is_refused() {
+    let start = LUMI.find("<DmxScreen").unwrap();
+    let line = LUMI[..start].rfind('\n').unwrap() + 1;
+    let end = LUMI[start..].find("</DmxScreen>").unwrap() + start + "</DmxScreen>".len();
+    let end = LUMI[end..].find('\n').unwrap() + end + 1;
+    let two = format!("{}{}{}", &LUMI[..end], &LUMI[line..end], &LUMI[end..]);
+    assert_eq!(two.matches("<DmxScreen name=\"Lumiverse 1\"").count(), 2);
+    let plan = LumiversePlan::strip("L", FIXTURE_UUID, led16(), 1, StripLayout::default(), 97);
+    let r = plan.add_to_lumiverse(&two, "Lumiverse 1");
+    assert!(
+        matches!(r, Err(InjectError::AmbiguousLumiverse(ref n)) if n == "Lumiverse 1"),
+        "{r:?}"
+    );
+}

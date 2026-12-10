@@ -229,6 +229,9 @@ impl Frame {
 pub struct Pending {
     pub cue: String,
     pub at_beats: f64,
+    /// The grid it waits for, to find its moment again when the clock jumps
+    /// back.
+    pub go: Go,
 }
 
 /// Plays a [`StageShow`] against the clock.
@@ -239,6 +242,8 @@ pub struct Player {
     pending: Option<Pending>,
     /// Bar at which automatic advance last stepped, so it steps once per phrase.
     advanced_at_phrase: Option<i64>,
+    /// Position of the last [`Self::advance`], to notice the clock going back.
+    last_beats: Option<f64>,
 }
 
 impl Player {
@@ -266,6 +271,7 @@ impl Player {
         self.pending = Some(Pending {
             cue: cue.id.clone(),
             at_beats: cue.go.at(beats, beats_per_bar),
+            go: cue.go,
         });
         true
     }
@@ -281,6 +287,23 @@ impl Player {
     /// Advance the cue state to `beats`: take over a due cue, and step the
     /// list at phrase boundaries when it advances on its own.
     pub fn advance(&mut self, beats: f64, beats_per_bar: f64) {
+        // The clock went back: a restart at beat 0 after a stop and a tapped
+        // tempo, or a moved downbeat. A waiting cue takes its grid point on
+        // the new count; a jump of a phrase or more starts the phrase count
+        // afresh, so the list does not wait for the phrase it had reached.
+        if let Some(l) = self.last_beats
+            && beats < l
+        {
+            if let Some(p) = &mut self.pending {
+                p.at_beats = p.go.at(beats, beats_per_bar);
+            }
+            if let Some(bars) = self.show.cue_list.advance_every_bars
+                && l - beats >= bars.max(1) as f64 * beats_per_bar
+            {
+                self.advanced_at_phrase = None;
+            }
+        }
+        self.last_beats = Some(beats);
         if let Some(bars) = self.show.cue_list.advance_every_bars {
             let len = bars.max(1) as f64 * beats_per_bar;
             let phrase = (beats / len).floor() as i64;
@@ -298,6 +321,7 @@ impl Player {
                         self.pending = Some(Pending {
                             cue: id,
                             at_beats: phrase as f64 * len,
+                            go: Go::NextPhrase { bars },
                         });
                     }
                 }
@@ -352,21 +376,21 @@ impl Player {
             let Some(p) = self.show.pattern(&layer.pattern) else {
                 continue;
             };
-            for a in layer_at(p, beats, beats_per_bar, bpm, map) {
-                frame.merge(&a.id, a.level * layer.level, layer.colour);
-            }
+            let mut lit = layer_at(p, beats, beats_per_bar, bpm, map);
+            // A density rule thins this layer before it is merged, so it can
+            // only leave out its own elements, never take back what another
+            // layer lit.
             if let Some(d) = layer.density {
-                thin(
-                    &mut frame,
-                    p,
-                    beats,
-                    beats_per_bar,
-                    bpm,
-                    map,
-                    layer,
-                    d,
-                    energy,
-                );
+                let keep = keep_evenly(lit.len(), d.fraction(energy));
+                lit = lit
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| keep.contains(i))
+                    .map(|(_, a)| a)
+                    .collect();
+            }
+            for a in lit {
+                frame.merge(&a.id, a.level * layer.level, layer.colour);
             }
         }
         frame
@@ -407,34 +431,6 @@ fn layer_at(
         }
     }
     out
-}
-
-/// Turn off the elements a density rule leaves out at this energy.
-#[allow(clippy::too_many_arguments)]
-fn thin(
-    frame: &mut Frame,
-    p: &Pattern,
-    beats: f64,
-    beats_per_bar: f64,
-    bpm: f64,
-    map: &StageMap,
-    layer: &LookLayer,
-    d: Density,
-    energy: f32,
-) {
-    let lit = layer_at(p, beats, beats_per_bar, bpm, map);
-    let keep = keep_evenly(lit.len(), d.fraction(energy));
-    for (i, a) in lit.iter().enumerate() {
-        if !keep.contains(&i)
-            && let Some(c) = frame.cells.get_mut(&a.id)
-            && (c.level - a.level * layer.level).abs() < 1e-6
-        {
-            // Only take back what this layer put there; a brighter layer
-            // underneath keeps its element.
-            c.level = 0.0;
-        }
-    }
-    frame.cells.retain(|_, c| c.level > 0.0);
 }
 
 /// Indices of `k = ceil(n * fraction)` items spread evenly over `0..n`.
