@@ -77,6 +77,11 @@ pub enum Led {
     Lcxl3Rgb {
         index: u8,
     },
+    /// Launch Control 3 (DAW mode): control index for the RGB colour SysEx
+    /// (same message as the XL 3, device byte 16h instead of 15h).
+    Lc3Rgb {
+        index: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -807,13 +812,16 @@ pub fn launch_control_xl3() -> Profile {
     }
 }
 
-/// Novation Launch Control 3, default Mode 8 (not editable, channel 16).
-/// Source: "Launch Control 3 user guide" v1.1 (Novation), appendix p.66 (CCs)
-/// and p.8 (layout). The device's LED/DAW protocol is in its own programmer's
-/// reference guide, which was not available → inputs only, no LEDs.
+/// Novation Launch Control 3 in DAW mode.
+/// Source: "Launch Control 3 programmer's reference guide" v1.1 (Novation):
+/// p.8 DAW mode on/off, p.9 control → CC map (encoders channel 16, buttons
+/// channel 1, Shift channel 7), p.12 RGB colour SysEx, p.17 Shift as
+/// feature control 3Fh. Page, Track, Function and Mode have no number in the
+/// document, so they are learned.
 pub fn launch_control_3() -> Profile {
     use ControlKind::*;
-    const CH: u8 = 15; // MIDI channel 16
+    const ENC: u8 = 15; // MIDI channel 16
+    const BTN: u8 = 0; // MIDI channel 1
     let mut v = Vec::new();
     let x0 = 2.2;
     for (row, base) in [13u8, 21].into_iter().enumerate() {
@@ -827,8 +835,8 @@ pub fn launch_control_3() -> Profile {
                 row as f32,
                 1.0,
                 1.0,
-                cc(CH, n),
-                Led::None,
+                cc(ENC, n),
+                Led::Lc3Rgb { index: n },
             ));
         }
     }
@@ -842,8 +850,8 @@ pub fn launch_control_3() -> Profile {
             2.3,
             1.0,
             0.8,
-            cc(CH, n),
-            Led::None,
+            cc(BTN, n),
+            Led::Lc3Rgb { index: n },
         ));
     }
     for (id, label, x, y, w) in [
@@ -855,6 +863,9 @@ pub fn launch_control_3() -> Profile {
         ("mode", "Mode", 0.95, 1.6, 0.9),
         ("function", "Function", 0.0, 2.3, 1.85),
     ] {
+        // Shift reports as feature control CC 63 on channel 7 and has no
+        // colour message; the others are not numbered in the document.
+        let input = if id == "shift" { cc(6, 63) } else { None };
         v.push(c(
             id.into(),
             label.into(),
@@ -863,19 +874,19 @@ pub fn launch_control_3() -> Profile {
             y,
             w,
             0.75,
-            None,
+            input,
             Led::None,
         ));
     }
     Profile {
         id: "launch_control_3",
-        name: "Novation Launch Control 3 (Mode 8)",
-        port_hints: &["lc3 1 midi"],
-        source: "Launch Control 3 user guide v1.1, appendix \"Default Mode (8) parameters\"",
+        name: "Novation Launch Control 3",
+        port_hints: &["lc3 daw", "midiin2 (lc3"],
+        source: "Launch Control 3 programmer's reference guide v1.1",
         notes: &[
-            "Select Mode 8 on the device (Mode button). Encoders send CC 13–28, buttons CC 37–44, all on MIDI channel 16, on the \"LC3 1 MIDI\" port.",
-            "The user guide does not say whether the endless encoders send absolute or relative values in Mode 8: absolute is assumed – check with MONITOR.",
-            "No LED feedback yet: the LED protocol is in the Launch Control 3 programmer's reference guide (not supplied). Page/Track/Shift/Mode/Function send nothing in Mode 8.",
+            "Uses the DAW interface: \"LC3 DAW\" on macOS, MIDIIN2/MIDIOUT2 (LC3 1 MIDI) on Windows (port names as the user guide v1.1 prints them, not yet seen on a real device; with a device ID other than 1 the name changes). SYNC CORE switches DAW mode on when it connects and off when it disconnects – a DAW using the same port at the same time will conflict.",
+            "Encoder and button LEDs get exact RGB colours (SysEx 01h 53h, device byte 16h; components sent as 0–127). No hardware blink is documented, so SYNC CORE blinks in software.",
+            "Page, Track, Function and Mode report in DAW mode, but their numbers are not in the programmer's reference guide: learn them with MONITOR. Mode switches the device's surface mode; press Mode and pick a DAW mode to come back.",
         ],
         width: 10.3,
         height: 3.2,

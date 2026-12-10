@@ -88,16 +88,22 @@ pub fn encode(led: &Led, c: Rgb, lcxl_template: u8, out: &mut Vec<Vec<u8>>) {
                 0xf7,
             ]);
         }
-        Led::Lcxl3Rgb { index } => {
+        Led::Lcxl3Rgb { index } | Led::Lc3Rgb { index } => {
             let (r, g, b) = split(c);
-            // F0 00 20 29 02 15 01 53 <control index> <R> <G> <B> F7 (programmer's guide p.12).
+            // F0 00 20 29 02 <device> 01 53 <control index> <R> <G> <B> F7
+            // (both programmer's guides, p.12): device 15h XL 3, 16h LC3.
+            let device = if matches!(led, Led::Lc3Rgb { .. }) {
+                0x16
+            } else {
+                0x15
+            };
             out.push(vec![
                 0xf0,
                 0x00,
                 0x20,
                 0x29,
                 0x02,
-                0x15,
+                device,
                 0x01,
                 0x53,
                 index,
@@ -139,7 +145,7 @@ pub fn init_messages(profile: &str) -> Vec<Vec<u8>> {
         // Programmer mode.
         "launchpad_x" => vec![vec![0xf0, 0x00, 0x20, 0x29, 0x02, 0x0c, 0x0e, 0x01, 0xf7]],
         // Enable DAW mode (note-on channel 16, note 0Ch, 7Fh).
-        "launch_control_xl3" => vec![vec![0x9f, 0x0c, 0x7f]],
+        "launch_control_xl3" | "launch_control_3" => vec![vec![0x9f, 0x0c, 0x7f]],
         _ => Vec::new(),
     }
 }
@@ -150,7 +156,7 @@ pub fn exit_messages(profile: &str) -> Vec<Vec<u8>> {
         // Back to Live mode.
         "launchpad_x" => vec![vec![0xf0, 0x00, 0x20, 0x29, 0x02, 0x0c, 0x0e, 0x00, 0xf7]],
         // Disable DAW mode → back to standalone (MIDI) mode.
-        "launch_control_xl3" => vec![vec![0x9f, 0x0c, 0x00]],
+        "launch_control_xl3" | "launch_control_3" => vec![vec![0x9f, 0x0c, 0x00]],
         _ => Vec::new(),
     }
 }

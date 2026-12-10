@@ -379,7 +379,7 @@ fn validation_and_json() {
 }
 
 /// Launch Control XL 3 (programmer's reference guide v1.0) and Launch Control 3
-/// (user guide v1.1, Mode 8): numbers as printed in the documents.
+/// (programmer's reference guide v1.1): numbers as printed in the documents.
 #[test]
 fn launch_control_3_family_follows_the_documents() {
     let x = profiles::launch_control_xl3();
@@ -491,7 +491,9 @@ fn launch_control_3_family_follows_the_documents() {
 
     let l = profiles::launch_control_3();
     let q = |id: &str| l.controls.iter().find(|c| c.id == id).unwrap().clone();
-    // Appendix p.66: Mode 8 on channel 16, encoders 13–28, buttons 37–44.
+    // Launch Control 3 programmer's reference guide v1.1, DAW mode.
+    // p.9: encoders CC 13–28 on channel 16, buttons CC 37–44 on channel 1,
+    // Shift on channel 7 (feature control CC 3Fh, p.17).
     assert_eq!(
         q("enc13").input,
         Some(MidiIn::Cc {
@@ -507,13 +509,72 @@ fn launch_control_3_family_follows_the_documents() {
         })
     );
     assert_eq!(
+        q("btn37").input,
+        Some(MidiIn::Cc {
+            channel: Some(0),
+            cc: 37
+        })
+    );
+    assert_eq!(
         q("btn44").input,
         Some(MidiIn::Cc {
-            channel: Some(15),
+            channel: Some(0),
             cc: 44
         })
     );
-    assert!(l.controls.iter().all(|c| c.led == Led::None));
+    assert_eq!(
+        q("shift").input,
+        Some(MidiIn::Cc {
+            channel: Some(6),
+            cc: 63
+        })
+    );
+    // Page, Track, Function and Mode have no number in the document: learned.
+    for id in [
+        "page_up",
+        "page_down",
+        "track_left",
+        "track_right",
+        "function",
+        "mode",
+    ] {
+        assert_eq!(q(id).input, None, "{id}");
+        assert_eq!(q(id).led, Led::None, "{id}");
+    }
+    assert_eq!(
+        q("shift").led,
+        Led::None,
+        "Shift has no colour message (p.11)"
+    );
+    // p.8 DAW mode on/off.
+    assert_eq!(
+        led::init_messages("launch_control_3"),
+        vec![vec![0x9f, 0x0c, 0x7f]]
+    );
+    assert_eq!(
+        led::exit_messages("launch_control_3"),
+        vec![vec![0x9f, 0x0c, 0x00]]
+    );
+    // p.12 RGB colour SysEx, device byte 16h; encoder LEDs by their
+    // absolute-mode index.
+    let mut out = Vec::new();
+    led::encode(&q("btn44").led, 0xff8000, 8, &mut out);
+    led::encode(&q("enc21").led, 0x0000ff, 8, &mut out);
+    assert_eq!(
+        out,
+        vec![
+            vec![0xf0, 0, 0x20, 0x29, 2, 0x16, 1, 0x53, 44, 127, 64, 0, 0xf7],
+            vec![0xf0, 0, 0x20, 0x29, 2, 0x16, 1, 0x53, 21, 0, 0, 127, 0xf7],
+        ]
+    );
+    assert_eq!(l.controls.len(), 16 + 8 + 7);
+    // User guide v1.1 p.54: "LC3 DAW (macOS) or MIDIOUT2 (LC3 1 MIDI) (Windows)".
+    assert!(l.port_hints.iter().any(|h| "lc3 daw".contains(h)));
+    assert!(
+        l.port_hints
+            .iter()
+            .any(|h| "midiin2 (lc3 1 midi)".contains(h))
+    );
     assert!(
         profiles::by_id("launch_control_xl3").is_some()
             && profiles::by_id("launch_control_3").is_some()
