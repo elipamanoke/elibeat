@@ -130,6 +130,12 @@ pub struct StageOutputs {
     pub dmx: BTreeMap<u16, String>,
     /// OSC output and address template for the video slices.
     pub slices: Option<(String, SliceOsc)>,
+    /// The largest latency compensation of the outputs above, ms. An output
+    /// sends each message this much before its due time, so frames are
+    /// computed for `now + latency_ms` and due then: every output, sending
+    /// early by its own latency, delivers its frame on time, and none is
+    /// handed a message that is already late.
+    pub latency_ms: f64,
 }
 
 /// Plays a stage show on the master clock.
@@ -204,11 +210,12 @@ impl StageGenerator {
         out: &mut Vec<Scheduled>,
     ) {
         let bpb = s.beats_per_bar.max(1) as f64;
+        let due = now + (self.outputs.latency_ms.max(0.0) * 1e6) as MonoNs;
         // While the clock stands, the show holds at the last position it ran
         // at: a stopped deck must not black out the room. Extrapolating a
         // stopped snapshot would keep the chase running on its old tempo.
         let beats = if running(s) {
-            let b = beats_now(s, now);
+            let b = beats_now(s, due);
             self.last_beats = Some(b);
             b
         } else {
@@ -253,7 +260,7 @@ impl StageGenerator {
             if let Some(output) = self.outputs.dmx.get(&universe) {
                 out.push(Scheduled {
                     output: output.clone(),
-                    due_ns: now,
+                    due_ns: due,
                     msg: OutMsg::DmxRuns { runs },
                     rule_id: "stage".into(),
                 });
@@ -274,7 +281,7 @@ impl StageGenerator {
                 self.sent_slices.insert(addr.clone(), v);
                 out.push(Scheduled {
                     output: output.clone(),
-                    due_ns: now,
+                    due_ns: due,
                     msg: OutMsg::Osc {
                         address: addr,
                         args: vec![OscArg::Float(v)],

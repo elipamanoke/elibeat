@@ -164,3 +164,92 @@ fn a_pulse_cue_reaches_the_bars_as_art_net_on_the_beat() {
     );
     e.shutdown();
 }
+
+/// An output with a latency to compensate sends each message that much before
+/// its due time. The stage show must schedule its frames ahead by that much,
+/// or every frame is already late when it is queued. 55 ms is the largest
+/// latency the default 60 ms lookahead accepts.
+#[test]
+fn stage_frames_reach_an_output_with_latency_compensation() {
+    let rx = UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let port = rx.local_addr().unwrap().port();
+
+    let (map, _) = stage();
+    let show = StageShow {
+        patterns: vec![Pattern::pulse(
+            "pulse",
+            "Lampen",
+            StepUnit::Beat { count: 1.0 },
+        )],
+        looks: vec![Look {
+            id: "puls".into(),
+            name: "Puls".into(),
+            layers: vec![LookLayer::new("pulse")],
+        }],
+        cue_list: CueList {
+            cues: vec![Cue {
+                id: "P".into(),
+                name: "Puls".into(),
+                look: "puls".into(),
+                go: Go::Now,
+            }],
+            ..Default::default()
+        },
+    };
+    let cfg = EngineConfig {
+        audio: AudioSource::TestSignal {
+            style: sc_testgen::Style::Techno,
+            bpm: 128.0,
+        },
+        outputs: vec![OutputConfig {
+            id: "video".into(),
+            name: "Resolume".into(),
+            enabled: true,
+            latency_ms: 55.0,
+            zero_on_disarm: true,
+            kind: OutputKind::Osc {
+                host: "127.0.0.1".into(),
+                port,
+            },
+        }],
+        stage: StageSettings {
+            enabled: true,
+            map,
+            show,
+            slice_output: Some("video".into()),
+            slice_osc: sc_stage::SliceOsc {
+                physical_only: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    cfg.validate()
+        .expect("55 ms is accepted with the default lookahead");
+    let e = Engine::start(cfg).unwrap();
+    e.command(Command::StageGo("P".into()));
+    e.command(Command::ArmAll(true));
+
+    // The slices are refreshed once a second even when nothing changes, so
+    // two seconds must bring packets whether or not the clock runs yet.
+    let mut buf = [0u8; 600];
+    let mut packets = 0;
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(2) {
+        if rx.recv(&mut buf).is_ok() {
+            packets += 1;
+        }
+    }
+    let st = e.status().unwrap();
+    let out = st.outputs.iter().find(|o| o.id == "video").unwrap();
+    println!(
+        "stage over OSC with 55 ms latency: {packets} packets, {} dropped late",
+        out.dropped_late
+    );
+    assert_eq!(out.dropped_late, 0, "stage frames dropped as late");
+    assert!(packets > 0, "no slice reached the receiver");
+    e.shutdown();
+}

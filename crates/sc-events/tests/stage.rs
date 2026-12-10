@@ -92,6 +92,7 @@ fn generator() -> StageGenerator {
                     ..Default::default()
                 },
             )),
+            latency_ms: 0.0,
         },
     )
 }
@@ -302,4 +303,27 @@ fn a_next_bar_cue_lands_on_the_clocks_downbeat_not_on_a_multiple_of_four() {
     );
     g.tick(&s, &[], at(5.1), &mut out);
     assert_eq!(g.player.current(), Some("D"), "the bar starts at beat 5");
+}
+
+/// With 100 ms to compensate, a tick 50 ms before beat 4 already carries the
+/// frame of beat 4 and is due when beat 4 is 50 ms old: the output sends it
+/// 100 ms early, so the lamps change on the beat.
+#[test]
+fn frames_are_computed_and_due_one_output_latency_ahead() {
+    let mut g = generator();
+    g.outputs.latency_ms = 100.0;
+    let s = clock(0, SyncStatus::Locked);
+    let mut out = Vec::new();
+    g.tick(&s, &[MusicalEvent::Drop], 0, &mut out);
+    // The drop cue lands on beat 1; the pulse is on at even beats.
+    out.clear();
+    let now = 4 * BEAT - 50_000_000;
+    g.tick(&s, &[], now, &mut out);
+    assert!(!out.is_empty());
+    assert!(out.iter().all(|m| m.due_ns == now + 100_000_000));
+    let d = dmx(&out);
+    assert!(
+        !d.is_empty() && d.iter().all(|(_, v)| v.iter().any(|&x| x > 0)),
+        "beat 4 is on: the frame is the one for 50 ms after the beat"
+    );
 }
