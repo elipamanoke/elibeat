@@ -100,6 +100,15 @@ jobs:
           releaseBody: "Unsigned test build. Implementation status of every feature: docs/STATUS.md. Not yet verified on real DJ/lighting equipment."
           releaseDraft: true
           prerelease: true
+      - name: The macOS app may ask for the microphone
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # Without NSMicrophoneUsageDescription macOS never asks and the audio
+          # input stays silent; src-tauri/Info.plist must reach the bundle.
+          app=$(find apps/desktop/src-tauri/target -maxdepth 6 -type d -path '*/bundle/macos/*.app' | head -1)
+          test -n "$app"
+          plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
       - name: Upload installers (manual runs)
         if: github.event_name != 'push'
         uses: actions/upload-artifact@v4

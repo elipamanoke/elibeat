@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Without this key macOS never asks for microphone access and the app
+	     gets silence (or is stopped) when it opens an audio input. Tauri merges
+	     this file into the bundle's Info.plist. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>SYNC CORE listens to the audio input to detect tempo, beats and song sections.</string>
+</dict>
+</plist>
