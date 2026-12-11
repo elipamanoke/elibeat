@@ -164,7 +164,36 @@ export interface EngineStatus {
   sequencers?: SeqStatus[];
   controllers?: ControllersStatus;
   link?: LinkView;
+  /** Last message per rule id or sequencer lane (`seq:<sequencer>:<lane>`), DMX left out. */
+  last_sent?: Record<string, SentView>;
 }
+
+// ---- message monitor ----
+export interface SentView {
+  output: string;
+  kind: "osc" | "midi" | "dmx";
+  address: string;
+  args: string;
+  /** False when the output did not take it (not armed, unknown output). */
+  ok: boolean;
+  /** Milliseconds since it was due; negative while still scheduled. */
+  age_ms: number;
+}
+export interface MonitorEntry {
+  seq: number;
+  t_ms: number;
+  dir: "out" | "in";
+  /** Output id (sent) or sender ip:port (received). */
+  peer: string;
+  kind: "osc" | "midi" | "dmx";
+  address: string;
+  args: string;
+  /** Rule id or seq:<sequencer>:<lane> (sent). */
+  origin: string;
+  ok: boolean;
+}
+export interface ListenInfo { port: number; packets: number; error: string | null }
+export interface MonitorPage { next: number; entries: MonitorEntry[]; listen: ListenInfo | null }
 
 // ---- Ableton Link ----
 export interface LinkSettings { enabled: boolean; quantum: number; lead: boolean; start_stop_sync: boolean; lead_offset_ms: number }

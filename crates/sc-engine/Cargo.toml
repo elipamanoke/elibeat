@@ -34,6 +34,7 @@ sc-rekordbox = { workspace = true }
 sc-show = { workspace = true }
 sc-seq = { workspace = true }
 sc-control = { workspace = true }
+rosc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 crossbeam-channel = { workspace = true }

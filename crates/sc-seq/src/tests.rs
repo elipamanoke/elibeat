@@ -386,3 +386,51 @@ fn json_roundtrip_with_defaults() {
     let back: Sequencer = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
     assert_eq!(back, s);
 }
+
+#[test]
+fn each_lane_sends_its_own_osc_address() {
+    // Two lanes on the same steps, each with its own Resolume address: both
+    // addresses go out, each from its own lane, none copied to the other.
+    let mut s = seq(
+        vec![pattern("p1", 4, 1, "a", &[1.0, 1.0, 1.0, 1.0])],
+        ChainMode::Loop,
+    );
+    s.lanes[0].actions = vec![osc("/composition/layers/1/clips/2/connect")];
+    s.lanes.push(Lane {
+        id: "b".into(),
+        name: "B".into(),
+        mute: false,
+        actions: vec![osc("/composition/layers/2/clips/3/connect")],
+        envelope: None,
+    });
+    s.patterns[0]
+        .steps
+        .insert("b".into(), vec![1.0, 0.0, 1.0, 0.0]);
+    let mut e = SeqEngine::new(vec![s], 50 * MS);
+    let s0 = snap(120.0, 100 * MS);
+    assert!(e.command(
+        &SeqCommand::Start {
+            id: "s".into(),
+            launch: Launch::Bar
+        },
+        &s0,
+        100 * MS
+    ));
+    let (out, _) = run(&mut e, 120.0, 100 * MS, 2000 * MS + 4 * 125 * MS - MS);
+    let sent: Vec<(String, String)> = out
+        .iter()
+        .filter(|m| m.due_ns < 2000 * MS + 4 * 125 * MS)
+        .map(|m| match &m.msg {
+            OutMsg::Osc { address, .. } => (m.rule_id.clone(), address.clone()),
+            m => panic!("{m:?}"),
+        })
+        .collect();
+    let of = |lane: &str| -> Vec<&str> {
+        sent.iter()
+            .filter(|(r, _)| r.ends_with(&format!(":{lane}")))
+            .map(|(_, a)| a.as_str())
+            .collect()
+    };
+    assert_eq!(of("a"), vec!["/composition/layers/1/clips/2/connect"; 4]);
+    assert_eq!(of("b"), vec!["/composition/layers/2/clips/3/connect"; 2]);
+}

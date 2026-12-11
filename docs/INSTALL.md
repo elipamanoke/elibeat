@@ -51,6 +51,12 @@ up yet.
 **macOS permissions.** On first use of a live audio input macOS asks for
 microphone access; DJ Link and Art-Net need *Allow incoming connections* in
 the firewall prompt. Windows Defender Firewall asks the same on first start.
+The microphone prompt needs `NSMicrophoneUsageDescription`, which
+`apps/desktop/src-tauri/Info.plist` adds to the bundle (the release workflow
+checks it is there). Builds made before that file existed never ask and
+record silence: install a new build, and if access was refused once, allow
+SYNC CORE under *System Settings → Privacy & Security → Microphone* or reset
+the answer with `tccutil reset Microphone de.elibeat.synccore`.
 
 **ASIO (Windows).** The default Windows build uses WASAPI, which works with
 every interface at low latency in exclusive/shared mode. ASIO needs
