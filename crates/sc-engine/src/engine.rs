@@ -14,7 +14,7 @@ use sc_events::{
     DmxBeatChannels, MidiClockGen, Scheduled, StageGenerator, StageOutputs, StateStream,
     TriggerEngine, TriggerEngineConfig, TriggerRule,
 };
-use sc_output::OutputManager;
+use sc_output::{OutMsg, OutputManager};
 use sc_sync::{ArbitrationMode, SyncEngine};
 use sc_types::{ClockSnapshot, MonoNs, MusicalEvent, SourceKind, SourceObservation, TimedEvent};
 use serde::Deserialize;
@@ -118,6 +118,8 @@ pub struct Engine {
     analysis: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
     pub log: Arc<LogBuffer>,
+    /// Sent and received messages for the monitor view.
+    pub monitor: Arc<crate::monitor::Monitor>,
     _djlink: Option<Arc<DjLinkListener>>,
     #[cfg(feature = "tcnet")]
     _tcnet: Option<sc_showkontrol::live::ShowKontrolListener>,
@@ -127,6 +129,15 @@ pub struct Engine {
 
 impl Engine {
     pub fn start(cfg: EngineConfig) -> anyhow::Result<Self> {
+        Self::start_with_monitor(cfg, Arc::new(crate::monitor::Monitor::new(2000)))
+    }
+
+    /// Like [`Engine::start`], recording into `monitor`. A monitor kept by the
+    /// caller survives engine restarts, and with it a running OSC listener.
+    pub fn start_with_monitor(
+        cfg: EngineConfig,
+        monitor: Arc<crate::monitor::Monitor>,
+    ) -> anyhow::Result<Self> {
         cfg.validate()?;
         let log = Arc::new(LogBuffer::new(1000));
         log.info(
@@ -308,6 +319,7 @@ impl Engine {
             analysis_tx: analysis_tx.clone(),
             djlink: djlink.clone(),
             midi_view,
+            monitor: monitor.clone(),
         };
         let core = std::thread::Builder::new()
             .name("sc-core".into())
@@ -322,6 +334,7 @@ impl Engine {
             analysis,
             shared,
             log,
+            monitor,
             _djlink: djlink,
             #[cfg(feature = "tcnet")]
             _tcnet: tcnet,
@@ -522,6 +535,7 @@ struct CoreCtx {
     analysis_tx: Option<Sender<AnalysisCmd>>,
     djlink: Option<Arc<DjLinkListener>>,
     midi_view: MidiInView,
+    monitor: Arc<crate::monitor::Monitor>,
 }
 
 fn core_loop(ctx: CoreCtx) {
@@ -537,7 +551,13 @@ fn core_loop(ctx: CoreCtx) {
         analysis_tx,
         djlink,
         mut midi_view,
+        monitor,
     } = ctx;
+    // Last message per rule / sequencer lane (DMX frames left out), for the
+    // "last sent" view. Keys are rule ids, so the map stays as small as the
+    // configuration.
+    let mut last_sent: std::collections::HashMap<String, (String, MonoNs, OutMsg, bool)> =
+        std::collections::HashMap::new();
     // Commands produced inside the core (controller buttons). A separate channel:
     // holding a clone of the public command sender here would keep that channel
     // alive forever, and the core exits only when it disconnects.
@@ -1067,8 +1087,20 @@ fn core_loop(ctx: CoreCtx) {
         if let Some(g) = dmx_gen.as_mut() {
             g.tick(&snap, now, &mut sched);
         }
+        let watched = monitor.watched(now);
         for s in sched.drain(..) {
-            outputs.send(&s.output, s.due_ns, s.msg);
+            let keep = !matches!(s.msg, OutMsg::Dmx { .. } | OutMsg::DmxRuns { .. });
+            if !watched && !keep {
+                outputs.send(&s.output, s.due_ns, s.msg);
+                continue;
+            }
+            let ok = outputs.send(&s.output, s.due_ns, s.msg.clone());
+            if watched {
+                monitor.record_out(&s.output, s.due_ns, &s.msg, &s.rule_id, ok);
+            }
+            if keep {
+                last_sent.insert(s.rule_id, (s.output, s.due_ns, s.msg, ok));
+            }
         }
         let work = (sc_time::now_ns() - now) as f64 / 1e3;
         work_sum += work;
@@ -1103,6 +1135,23 @@ fn core_loop(ctx: CoreCtx) {
                 None => DjLinkView::default(),
             };
             let st = EngineStatus {
+                last_sent: last_sent
+                    .iter()
+                    .map(|(rule, (output, due, msg, ok))| {
+                        let (kind, address, args) = crate::monitor::describe(msg);
+                        (
+                            rule.clone(),
+                            SentView {
+                                output: output.clone(),
+                                kind,
+                                address,
+                                args,
+                                ok: *ok,
+                                age_ms: (now as f64 - *due as f64) / 1e6,
+                            },
+                        )
+                    })
+                    .collect(),
                 schema: crate::config::CONFIG_SCHEMA,
                 clock: snap,
                 active_source: sync.active(),

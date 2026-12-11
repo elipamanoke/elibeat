@@ -88,7 +88,15 @@ fn two_lanes_send_two_resolume_clips_on_the_same_steps() {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     // Eight seconds at 128 BPM: about 17 beats, at least two bars of them sent.
     let until = Instant::now() + Duration::from_secs(8);
+    // The monitor records sent messages while it is polled, as the UI does.
+    let mut monitored: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut since = 0;
     while Instant::now() < until {
+        let page = e.monitor.poll(since);
+        since = page.next;
+        for m in page.entries {
+            *monitored.entry((m.origin, m.address)).or_default() += 1;
+        }
         let Ok(n) = rx.recv(&mut buf) else { continue };
         let mut a = Vec::new();
         addresses(&buf[..n], &mut a);
@@ -96,16 +104,20 @@ fn two_lanes_send_two_resolume_clips_on_the_same_steps() {
             *seen.entry(x).or_default() += 1;
         }
     }
-    if let Some(st) = e.status() {
-        for o in &st.outputs {
-            println!(
-                "output {}: sent {} late {} disarmed {} errors {}",
-                o.id, o.sent, o.dropped_late, o.dropped_disarmed, o.errors
-            );
-        }
-        println!("sequencers: {:?}", st.sequencers);
-        println!("clock: {:?} bpm {:.1}", st.clock.status, st.clock.bpm);
-    }
+    // What the app shows per lane: the lane's own last message, taken.
+    let st = e.status().unwrap();
+    let last = |lane: &str| {
+        let v = &st.last_sent[&format!("seq:seq1:{lane}")];
+        (v.output.as_str(), v.address.as_str(), v.ok)
+    };
+    assert_eq!(
+        last("l1"),
+        ("resolume", "/composition/layers/1/clips/2/connect", true)
+    );
+    assert_eq!(
+        last("l2"),
+        ("resolume", "/composition/layers/1/clips/4/connect", true)
+    );
     e.shutdown();
     println!("received: {seen:?}");
     let two = seen
@@ -121,4 +133,18 @@ fn two_lanes_send_two_resolume_clips_on_the_same_steps() {
         four, two,
         "lane 2 sends clip 4 as often as lane 1: {seen:?}"
     );
+    // The monitor saw each lane's address under that lane, and nothing else.
+    println!("monitored: {monitored:?}");
+    let mon = |lane: &str, clip: u32| {
+        monitored
+            .get(&(
+                format!("seq:seq1:{lane}"),
+                format!("/composition/layers/1/clips/{clip}/connect"),
+            ))
+            .copied()
+            .unwrap_or(0)
+    };
+    assert!(mon("l1", 2) >= two, "{monitored:?}");
+    assert!(mon("l2", 4) >= four, "{monitored:?}");
+    assert_eq!(mon("l1", 4) + mon("l2", 2), 0, "{monitored:?}");
 }

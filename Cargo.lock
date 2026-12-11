@@ -1689,6 +1689,7 @@ dependencies = [
  "crossbeam-channel",
  "midir",
  "parking_lot",
+ "rosc",
  "rusty_link",
  "sc-audio-io",
  "sc-clock",

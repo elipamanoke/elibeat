@@ -177,6 +177,7 @@ not have to run alongside it.
 | Live editing | ✅ | saving keeps running sequencers at their chain position |
 | Sequencer UI (grid, velocity, chain with pass counter, lane targets, envelope editor + preview) | 🧪 | verified in the browser simulation; not yet against a real Resolume/ONYX/MagicQ |
 | Start/stop/jump from a MIDI controller | ✅ | via controller bindings (section K) |
+| Last message sent per lane (address, output, taken or dropped, age; the lane flashes) | 🧪 | engine side verified end to end over real UDP: two lanes on one output, each lane's own address 14 times in 8 s on the wire and in the view (`sc-engine/tests/sequencer.rs`); UI verified in the browser simulation |
 | Swing, probability, per-step parameter locks | ❌ | |
 
 ## K – Hardware controllers (`sc-control`, Controllers tab)
@@ -223,6 +224,7 @@ of it SYNC CORE is licensed GPL-3.0-or-later (README → License).
 | Stage tab (Advanced Output picker, slice map, room plan, placement, groups, patterns, profiles) | 🟡 | browser simulation only so far; see § J |
 | Show editor (library import, track search, click-to-range cues, phrase/track triggers, JSON edit) | 🟡 | form builder for single OSC/MIDI/DMX actions; complex actions via JSON |
 | Visual trigger-rule editor | 🟡 | toggle/test + JSON editor; no form-based condition/action builder yet |
+| Message monitor (Monitor tab): everything SYNC CORE sends, with the rule or sequencer lane it came from and whether the output took it; OSC received on a chosen UDP port | 🧪 | engine side tested: paging, recording only while watched, OSC received on a port, a taken port refused with a reason, stopping frees it (`sc-engine/src/monitor.rs`), sent entries match the wire (`tests/sequencer.rs`); UI verified in the browser simulation. Sees only traffic to its own port: OSC between two other programs needs packet capture, not built |
 | Global hotkeys, MIDI-controller mapping for the UI | ❌ | in-window keys only (Space/B/D) |
 
 ## Reliability

@@ -82,6 +82,22 @@ pub struct EngineStatus {
     /// Ableton Link session view.
     pub link: crate::link::LinkView,
     pub stage: StageStatus,
+    /// Last message per rule id or sequencer lane (`seq:<sequencer>:<lane>`),
+    /// DMX left out.
+    pub last_sent: std::collections::BTreeMap<String, SentView>,
+}
+
+/// One message as it was handed to an output.
+#[derive(Debug, Clone, Serialize)]
+pub struct SentView {
+    pub output: String,
+    pub kind: &'static str,
+    pub address: String,
+    pub args: String,
+    /// False when the output did not take it (not armed, unknown output).
+    pub ok: bool,
+    /// Milliseconds since it was due; negative while it is still scheduled.
+    pub age_ms: f64,
 }
 
 /// Where the stage show is.

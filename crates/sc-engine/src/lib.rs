@@ -24,10 +24,12 @@ pub mod engine;
 pub mod link;
 pub mod logbuf;
 pub mod midi_in;
+pub mod monitor;
 pub mod status;
 pub mod tracks;
 
 pub use config::*;
 pub use engine::{Command, Engine};
 pub use logbuf::{LogBuffer, LogEntry, LogLevel};
+pub use monitor::Monitor;
 pub use status::*;
