@@ -2,7 +2,7 @@
 // and envelope editor. Edits are local until SAVE (applied live, persisted).
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { EngineConfig, EngineStatus, Envelope, EnvTarget, Launch, SeqCommand, SeqLane, SeqPattern, SeqStatus, Sequencer } from "../types";
+import type { EngineConfig, EngineStatus, Envelope, EnvTarget, Launch, OutputStatus, SeqCommand, SeqLane, SeqPattern, SeqStatus, Sequencer } from "../types";
 import { ActionBuilder, describeActions } from "./Show";
 
 const uid = (p: string) => `${p}${Math.random().toString(36).slice(2, 7)}`;
@@ -63,14 +63,14 @@ export function SequencerPanel({ status, config, onReload }: { status: EngineSta
         <button className={dirty ? "primary" : ""} disabled={!dirty} onClick={save}>SAVE</button>
       </div>
       {!cur && <p className="hint">No sequencer yet. Add one with + SEQUENCER.</p>}
-      {cur && <SequencerEditor q={cur} st={st} outputs={outputs} dirty={dirty} onChange={setCur}
+      {cur && <SequencerEditor q={cur} st={st} outputs={outputs} outStatus={status.outputs} dirty={dirty} onChange={setCur}
         onDelete={() => { update(seqs.filter((x) => x.id !== cur.id)); setSel(0); }} />}
     </div>
   );
 }
 
-function SequencerEditor({ q, st, outputs, dirty, onChange, onDelete }: {
-  q: Sequencer; st: SeqStatus | null; outputs: string[]; dirty: boolean; onChange: (q: Sequencer) => void; onDelete: () => void;
+function SequencerEditor({ q, st, outputs, outStatus, dirty, onChange, onDelete }: {
+  q: Sequencer; st: SeqStatus | null; outputs: string[]; outStatus: OutputStatus[]; dirty: boolean; onChange: (q: Sequencer) => void; onDelete: () => void;
 }) {
   const [pi, setPi] = useState(0);
   const [lane, setLane] = useState<string | null>(null);
@@ -133,6 +133,7 @@ function SequencerEditor({ q, st, outputs, dirty, onChange, onDelete }: {
           })}
           <button onClick={() => { const p = { id: uid("p"), name: String.fromCharCode(65 + q.patterns.length), length: pat?.length ?? 16, repeats: 4, steps: {} }; onChange({ ...q, patterns: [...q.patterns, p] }); setPi(q.patterns.length); }}>+</button>
         </div>
+        {dirty && <span className="hint warn">unsaved: press SAVE, then ▶ START</span>}
         <label>Jump <select value={launch} onChange={(e) => setLaunch(e.target.value as Launch)}>
           <option value="pattern_end">at pattern end</option><option value="bar">next bar</option><option value="step">next step</option>
         </select></label>
@@ -176,14 +177,23 @@ function SequencerEditor({ q, st, outputs, dirty, onChange, onDelete }: {
         </div>
       )}
 
-      {selLane && <LaneEditor l={selLane} outputs={outputs} onChange={setLaneObj}
+      {selLane && <LaneEditor key={selLane.id} l={selLane} outputs={outputs} outStatus={outStatus} onChange={setLaneObj}
         onRemove={() => { onChange({ ...q, lanes: q.lanes.filter((x) => x.id !== selLane.id) }); setLane(null); }} />}
     </div>
   );
 }
 
-function LaneEditor({ l, outputs, onChange, onRemove }: { l: SeqLane; outputs: string[]; onChange: (l: SeqLane) => void; onRemove: () => void }) {
+function LaneEditor({ l, outputs, outStatus, onChange, onRemove }: { l: SeqLane; outputs: string[]; outStatus: OutputStatus[]; onChange: (l: SeqLane) => void; onRemove: () => void }) {
   const e = l.envelope;
+  // Name every output this lane sends to that cannot send right now.
+  const used = [...new Set([...l.actions.map((a) => a.output), ...(e ? [e.output] : [])])];
+  const problems = used.flatMap((o) => {
+    const s = outStatus.find((x) => x.id === o);
+    if (!s) return [`output "${o}" does not exist`];
+    if (!s.enabled) return [`output "${s.name}" is disabled`];
+    if (!s.armed) return [`output "${s.name}" is not armed, nothing is sent (ARM it in the Outputs tab)`];
+    return [];
+  });
   const setE = (p: Partial<Envelope>) => e && onChange({ ...l, envelope: { ...e, ...p } });
   const setT = (t: EnvTarget) => setE({ target: t });
   const num = (v: number, f: (x: number) => void, w = 64, step = 0.05) => (
@@ -196,6 +206,7 @@ function LaneEditor({ l, outputs, onChange, onRemove }: { l: SeqLane; outputs: s
         <span className="spacer" />
         <button className="danger" onClick={onRemove}>REMOVE LANE</button>
       </div>
+      {problems.map((p) => <p key={p} className="hint warn">⚠ {p}</p>)}
       <div className="grid2">
         <div>
           <h4>Triggers on each step</h4>

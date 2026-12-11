@@ -178,18 +178,22 @@ export function ActionBuilder({ outputs, onAdd }: { outputs: string[]; onAdd: (a
   const [b, setB] = useState(1);
   const [c, setC] = useState(60);
   useEffect(() => { if (!outputs.includes(out)) setOut(outputs[0] ?? ""); }, [outputs, out]);
+  // Without an output there is nothing to send to, so + ACTION cannot work.
+  if (!outputs.length)
+    return <p className="hint warn">No output yet. Add one under Settings → Outputs (for Resolume: the "Resolume Arena" preset or + OSC with port 7000), then APPLY &amp; SAVE.</p>;
+  const add = () => out && onAdd(quickAction(kind, out, addr, b, c));
   return (
     <div className="target">
       <select value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="osc">OSC</option><option value="midi_note">MIDI note</option><option value="midi_cc">MIDI CC</option><option value="dmx">DMX</option>
       </select>
       <select value={out} onChange={(e) => setOut(e.target.value)}>{outputs.map((o) => <option key={o}>{o}</option>)}</select>
-      {kind === "osc" ? <input value={addr} onChange={(e) => setAddr(e.target.value)} style={{ width: 220 }} />
+      {kind === "osc" ? <input value={addr} onChange={(e) => setAddr(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} title="OSC address; press Enter or + ACTION to add it" style={{ width: 220 }} />
         : <>
           <input type="number" value={b} onChange={(e) => setB(+e.target.value)} title={kind === "dmx" ? "DMX channel" : "MIDI channel 1–16"} style={{ width: 60 }} />
           <input type="number" value={c} onChange={(e) => setC(+e.target.value)} title={kind === "midi_note" ? "note" : kind === "midi_cc" ? "controller" : "value"} style={{ width: 60 }} />
         </>}
-      <button disabled={!out} onClick={() => onAdd(quickAction(kind, out, addr, b, c))}>+ ACTION</button>
+      <button disabled={!out} onClick={add}>+ ACTION</button>
     </div>
   );
 }
