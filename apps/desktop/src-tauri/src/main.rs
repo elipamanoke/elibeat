@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 use sc_engine::{Command, Engine, EngineConfig, EngineStatus, LogEntry};
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::{Manager, State};
 
 struct AppState {
@@ -21,6 +22,9 @@ struct AppState {
     profile_dir: PathBuf,
     /// The user's documents folder, searched for Resolume's own files.
     documents: Option<PathBuf>,
+    /// Message monitor. Kept here, not in the engine, so an OSC listener keeps
+    /// running when the engine restarts with a new configuration.
+    monitor: Arc<sc_engine::Monitor>,
 }
 
 type R<T> = Result<T, String>;
@@ -87,7 +91,7 @@ fn apply_config(st: State<AppState>, config: EngineConfig) -> R<()> {
     if let Some(old) = g.take() {
         old.shutdown();
     }
-    *g = Some(Engine::start(config.clone()).map_err(err)?);
+    *g = Some(Engine::start_with_monitor(config.clone(), st.monitor.clone()).map_err(err)?);
     if let Some(dir) = st.config_path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -179,6 +183,26 @@ fn set_link(st: State<AppState>, link: sc_engine::link::LinkSettings) -> R<()> {
 #[tauri::command]
 fn controller_profiles() -> Vec<sc_control::profiles::Profile> {
     sc_control::profiles::all()
+}
+
+// ----------------------------------------------------------- monitor ----
+
+/// Messages since `since`: sent by SYNC CORE (recorded while this is polled)
+/// and OSC received on the listen port.
+#[tauri::command]
+fn monitor_poll(st: State<AppState>, since: u64) -> sc_engine::monitor::MonitorPage {
+    st.monitor.poll(since)
+}
+
+/// Receive OSC on a UDP port, or stop with `null`.
+#[tauri::command]
+fn monitor_listen(st: State<AppState>, port: Option<u16>) -> R<()> {
+    st.monitor.listen(port)
+}
+
+#[tauri::command]
+fn monitor_clear(st: State<AppState>) {
+    st.monitor.clear();
 }
 
 // ------------------------------------------------------------- stage ----
@@ -383,9 +407,10 @@ fn main() {
             if cfg.library_path.is_none() {
                 cfg.library_path = Some(dir.join("library.json"));
             }
-            let engine = Engine::start(cfg).or_else(|e| {
+            let monitor = Arc::new(sc_engine::Monitor::new(2000));
+            let engine = Engine::start_with_monitor(cfg, monitor.clone()).or_else(|e| {
                 eprintln!("config rejected ({e}); starting with defaults");
-                Engine::start(EngineConfig::default())
+                Engine::start_with_monitor(EngineConfig::default(), monitor.clone())
             })?;
             app.manage(AppState {
                 engine: Mutex::new(Some(engine)),
@@ -393,6 +418,7 @@ fn main() {
                 stage: Mutex::new(sc_stage::StageMap::default()),
                 profile_dir: dir.join("stage-profiles"),
                 documents: app.path().document_dir().ok(),
+                monitor,
             });
             Ok(())
         })
@@ -414,6 +440,9 @@ fn main() {
             save_controllers,
             set_link,
             controller_profiles,
+            monitor_poll,
+            monitor_listen,
+            monitor_clear,
             stage_get,
             stage_set,
             stage_load_file,

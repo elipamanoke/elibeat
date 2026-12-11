@@ -2,7 +2,7 @@
 // browser (`npm run dev` without Tauri) a local simulation stands in so the
 // UI can be developed and reviewed without the engine. The UI shows a
 // "SIMULATION" badge in that case.
-import type { ApplyReport, ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, PlayerTrackView, Preset, SeqStatus, Sequencer, Show, SourceKind, StageFile, StageMap, TrackData, TrackMeta } from "./types";
+import type { ApplyReport, ClockReply, Command, Devices, EngineConfig, EngineStatus, ImportReport, LogEntry, MonitorEntry, MonitorPage, PlayerTrackView, Preset, SentView, SeqStatus, Sequencer, Show, SourceKind, StageFile, StageMap, TrackData, TrackMeta } from "./types";
 import { signatureOf } from "./types";
 import type { ControllerProfile, ControllerSetup, ControllersStatus, LinkSettings } from "./types";
 import PROFILES from "./profiles.json";
@@ -35,6 +35,10 @@ export const api = {
   saveControllers: (controllers: ControllerSetup[]) => invoke<void>("save_controllers", { controllers }),
   setLink: (link: LinkSettings) => invoke<void>("set_link", { link }),
   controllerProfiles: () => invoke<ControllerProfile[]>("controller_profiles"),
+  // Message monitor: what SYNC CORE sends, and OSC received on a UDP port.
+  monitorPoll: (since: number) => invoke<MonitorPage>("monitor_poll", { since }),
+  monitorListen: (port: number | null) => invoke<void>("monitor_listen", { port }),
+  monitorClear: () => invoke<void>("monitor_clear"),
   // Stage: slices, room, groups, patterns, profiles. Geometry and naming only;
   // nothing here reaches an output.
   stageGet: () => invoke<StageMap>("stage_get"),
@@ -188,6 +192,7 @@ function mockStatus(): EngineStatus {
     players: mockPlayers(),
     show: { cues: mockConfig.show?.cues.length ?? 0, phrase_triggers: mockConfig.show?.phrase_triggers.length ?? 0, track_triggers: mockConfig.show?.track_triggers.length ?? 0, fired_total: 0, recent: [], library_tracks: 2, library_path: "library.json (simulation)" },
     sequencers: mockSeqStatus(),
+    last_sent: mockSends(s.beat_position),
     controllers: mockControllers(),
     link: { available: true, enabled: !!mockConfig.link?.enabled, peers: mockConfig.link?.enabled ? 2 : 0, tempo: sim.bpm, phase: ((performance.now() / (60000 / sim.bpm)) % (mockConfig.link?.quantum ?? 4)), playing: true, leading: !!mockConfig.link?.lead, corrections: 0 },
   };
@@ -221,6 +226,19 @@ async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknow
       return Object.values(simTracks).map((t) => t.meta).filter((m) => `${m.title} ${m.artist}`.toLowerCase().includes(String(args?.query ?? "").toLowerCase()));
     case "library_track":
       return Object.values(simTracks).find((t) => signatureOf(t.meta) === args?.signature) ?? null;
+    case "monitor_poll": {
+      const since = (args?.since as number) ?? 0;
+      return { next: simMon.seq, entries: simMon.ring.filter((e) => e.seq > since), listen: simMon.listen } satisfies MonitorPage;
+    }
+    case "monitor_listen": {
+      const port = args?.port as number | null;
+      if (port === 7000) throw new Error("UDP port 7000: address in use (simulation). Another program probably receives on it (Resolume listens on its OSC input port); pick a free port and send to that one.");
+      simMon.listen = port == null ? null : { port, packets: 0, error: null };
+      return;
+    }
+    case "monitor_clear":
+      simMon.ring = [];
+      return;
     case "save_sequencers": {
       const list = structuredClone(args?.sequencers as Sequencer[]);
       mockConfig = { ...mockConfig, sequencers: list };
@@ -314,6 +332,47 @@ function mockSeqCommand(c: import("./types").SeqCommand) {
   if (c.cmd === "start") Object.assign(st, { running: true, anchor: c.launch === "step" ? stepNow(q) + 1 : nextBar(q), pattern: 0, queued: null });
   if (c.cmd === "stop") st.running = false;
   if (c.cmd === "jump") Object.assign(st, { running: true, anchor: nextBar(q), pattern: c.pattern, queued: null });
+}
+
+// Simulated message monitor: replays what the simulated sequencers and the
+// tempo rule would send, so the monitor and the lane view can be reviewed
+// without the engine. Received messages are faked as Resolume's feedback.
+const simMon = { ring: [] as MonitorEntry[], seq: 0, last: {} as Record<string, SentView & { at: number }>, step: new Map<string, number>(), beat: -1, listen: null as MonitorPage["listen"] };
+function simPush(e: Omit<MonitorEntry, "seq" | "t_ms">) {
+  simMon.seq += 1;
+  simMon.ring.push({ ...e, seq: simMon.seq, t_ms: performance.now() - t0 });
+  if (simMon.ring.length > 2000) simMon.ring.shift();
+}
+function simSend(origin: string, output: string, address: string, args: string) {
+  const ok = sim.armed.has(output);
+  simPush({ dir: "out", peer: output, kind: "osc", address, args, origin, ok });
+  simMon.last[origin] = { output, kind: "osc", address, args, ok, age_ms: 0, at: performance.now() };
+  if (ok && simMon.listen && address.endsWith("/connect")) {
+    simMon.listen.packets += 1;
+    simPush({ dir: "in", peer: "127.0.0.1:7001", kind: "osc", address: address.replace("/connect", "/connected"), args: "3", origin: "", ok: true });
+  }
+}
+function mockSends(beats: number): Record<string, SentView> {
+  const beat = Math.floor(beats);
+  if (beat !== simMon.beat) {
+    simMon.beat = beat;
+    for (const r of mockConfig.rules.filter((x) => x.enabled && x.condition.type === "every_n_beats"))
+      for (const a of r.actions) if (a.type === "osc") simSend(r.id, a.output, String(a.address ?? ""), (sim.bpm / 480 - 20 / 480).toFixed(3));
+  }
+  const pos = mockSeqStatus();
+  for (const q of mockConfig.sequencers ?? []) {
+    const p = pos.find((x) => x.id === q.id)?.position;
+    const k = Math.floor(beats * q.steps_per_beat);
+    if (!p || simMon.step.get(q.id) === k) continue;
+    simMon.step.set(q.id, k);
+    const pat = q.patterns[p.pattern];
+    for (const l of q.lanes) {
+      const v = l.mute ? 0 : pat.steps[l.id]?.[p.step] ?? 0;
+      if (v > 0) for (const a of l.actions) if (a.type === "osc") simSend(`seq:${q.id}:${l.id}`, a.output, String(a.address ?? ""), "1");
+    }
+  }
+  const now = performance.now();
+  return Object.fromEntries(Object.entries(simMon.last).map(([k, v]) => [k, { ...v, age_ms: now - v.at }]));
 }
 
 export function mockSeqStatus(): SeqStatus[] {

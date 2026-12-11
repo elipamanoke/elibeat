@@ -271,3 +271,20 @@ canvas.spectrum { flex: 1; height: 120px; display: block; background: var(--sunk
 .stepgrid .cell.on { background: #2f5d8a; border-color: #8fc3f0; }
 .stepgrid .cell.now { box-shadow: 0 0 0 1px #d6a32a inset; }
 .stepgrid th.now { color: #d6a32a; }
+
+/* ---- last sent per lane ---- */
+.lanename small { display: block; font-size: 10px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lanename.sent { box-shadow: 0 0 0 2px var(--a2) inset; }
+.lanename.dropped { box-shadow: 0 0 0 2px var(--bad) inset; }
+.lastsent { margin: 4px 0 8px; font-size: 12px; }
+.lastsent code { font-family: ui-monospace, monospace; }
+.lastsent.warn code { color: var(--bad); }
+
+/* ---- message monitor ---- */
+.monitor { display: flex; flex-direction: column; gap: 10px; }
+.monbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.monbar .spacer { flex: 1; }
+.montable { max-height: 62vh; overflow: auto; }
+.montable td { white-space: nowrap; }
+.montable td.num { font-variant-numeric: tabular-nums; color: var(--dim); }
+.montable tr.dropped td { color: var(--bad); }
